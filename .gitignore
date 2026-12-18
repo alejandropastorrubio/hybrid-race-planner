@@ -1,0 +1,8 @@
+node_modules/
+dist/
+# Real watch files never go in the repository. Synthetic test files live in tests/fixtures/.
+*.fit
+*.FIT
+*.tcx
+*.gpx
+!tests/fixtures/**

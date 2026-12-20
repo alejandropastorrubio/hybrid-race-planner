@@ -25,14 +25,18 @@ Personal project of Alejandro Pastor Rubio (GitHub: alejandropastorrubio), an AI
 
 ## How the daily agent works
 
-A scheduled agent improves this project one step a day. Each run:
+A scheduled run improves this project twice a week, with one to eight workers. The branch and the pull request keep the name "daily". `docs/workers.md` says how they share the work. Worker 1 is the session that starts the run. It does steps 1, 2, 5 and 6; every worker does steps 3, 4 and 7.
 
 1. Read `README.md`, `ROADMAP.md` and the last five entries of `JOURNAL.md`.
 2. Work on the branch `claude/daily`. If it exists on the remote, check it out and merge the default branch into it. If it does not, create it from the default branch.
-3. Take the first unchecked item in `ROADMAP.md` that is not blocked. Do the part of it that can be finished and tested in this run. If an item is too big, split it in the roadmap and do the first piece.
+3. Claim a ready item in `ROADMAP.md`: not ticked, not claimed, not marked "Needs Alejandro", and with everything it needs already done. Prefer the one that most other items need. Finish it until its "Done when" holds. If it is too big, split it and do the first piece. If the roadmap has no ready item at all when the run starts, stop: commit nothing, invent no work, and say in the final summary that the roadmap needs new items.
 4. Run the tests and the build. Never leave the branch broken: if something cannot be finished, undo it rather than commit half of it.
 5. Update `ROADMAP.md` (tick or split the item) and add an entry at the top of `JOURNAL.md`: date, what changed, results with numbers, what is next, and questions for Alejandro.
 6. Commit, push, and make sure there is exactly one open pull request from `claude/daily` to the default branch, titled "Daily progress". Update its description: what is on the branch since the last merge, how to check it, and what is not verified.
+   In cloud sessions `gh pr` is rejected, so use `gh api`:
+   - Find it: `gh api "repos/alejandropastorrubio/hybrid-race-planner/pulls?state=open&head=alejandropastorrubio:claude/daily"`
+   - Open it: `gh api repos/alejandropastorrubio/hybrid-race-planner/pulls -f title="Daily progress" -f head=claude/daily -f base=main -F body=@<file>`
+   - Update it: `gh api -X PATCH repos/alejandropastorrubio/hybrid-race-planner/pulls/<number> -F body=@<file>`
 7. If an item needs Alejandro (a decision, a key, a file of his), write "Needs Alejandro:" in the journal and the pull request, and move on to the next item.
 
 ## Rules

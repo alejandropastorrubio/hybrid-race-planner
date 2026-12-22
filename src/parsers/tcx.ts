@@ -24,7 +24,9 @@ function readTime(text: string | undefined, where: string): number {
   if (text === undefined || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.test(text)) {
     throw new ParseError(`This TCX file has ${where} with a time that cannot be read: "${text ?? ""}".`);
   }
-  const milliseconds = Date.parse(text);
+  // A time without a zone is read as UTC, not as the local time of the browser.
+  const zoned = /(Z|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`;
+  const milliseconds = Date.parse(zoned);
   if (Number.isNaN(milliseconds)) {
     throw new ParseError(`This TCX file has ${where} with a time that cannot be read: "${text}".`);
   }

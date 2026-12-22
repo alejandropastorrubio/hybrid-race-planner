@@ -83,6 +83,13 @@ describe("parseTcx", () => {
     expect(activity.laps).toEqual([{ start: 0, end: 60 }]);
   });
 
+  it("reads times without a zone as UTC", () => {
+    const text = activityWith(`<Lap StartTime="2026-03-01T09:00:00Z"><Track>
+      ${trackpoint("2026-03-01T09:00:00")}${trackpoint("2026-03-01T09:00:10.5")}
+    </Track></Lap>`);
+    expect(parseTcx(bytes(text)).points.map((p) => p.time)).toEqual([0, 10.5]);
+  });
+
   it("ends the last lap at its last sample when the watch was paused", () => {
     const text = activityWith(`<Lap StartTime="2026-03-01T09:00:00Z"><TotalTimeSeconds>50</TotalTimeSeconds><Track>
       ${trackpoint("2026-03-01T09:00:00Z")}${trackpoint("2026-03-01T09:01:20Z")}

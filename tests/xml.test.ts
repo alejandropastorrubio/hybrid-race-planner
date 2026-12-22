@@ -31,6 +31,12 @@ describe("parseXml", () => {
     expect(root.attributes.note).toBe("a > b");
   });
 
+  it("treats attribute names such as constructor as ordinary names", () => {
+    const root = parseXml('<r constructor="a" __proto__="b" toString="c"/>');
+    expect(root.attributes.constructor).toBe("a");
+    expect(Object.keys(root.attributes)).toEqual(["constructor", "__proto__", "toString"]);
+  });
+
   it("handles deep nesting without recursion limits", () => {
     const depth = 20000;
     const root = parseXml("<n>".repeat(depth) + "</n>".repeat(depth));

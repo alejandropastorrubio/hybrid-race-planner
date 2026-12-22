@@ -50,8 +50,8 @@ const NAME = /^[A-Za-z_][\w.:-]*/;
 const ATTRIBUTE = /\s*([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
 
 function parseAttributes(source: string, offset: number): Record<string, string> {
-  const attributes: Record<string, string> = {};
-  ATTRIBUTE.lastIndex = 0;
+  // No prototype, so names such as "constructor" are ordinary keys.
+  const attributes: Record<string, string> = Object.create(null) as Record<string, string>;
   let position = 0;
   while (position < source.length) {
     if (/^\s*$/.test(source.slice(position))) break;
@@ -59,7 +59,7 @@ function parseAttributes(source: string, offset: number): Record<string, string>
     const match = ATTRIBUTE.exec(source);
     if (!match) throw new XmlError(`Malformed attribute near character ${offset + position}.`);
     const name = match[1] ?? "";
-    if (name in attributes) throw new XmlError(`Repeated attribute "${name}" near character ${offset}.`);
+    if (Object.hasOwn(attributes, name)) throw new XmlError(`Repeated attribute "${name}" near character ${offset}.`);
     attributes[name] = decodeEntities(match[2] ?? match[3] ?? "", offset + position);
     position = ATTRIBUTE.lastIndex;
   }

@@ -25,6 +25,8 @@ export const en = {
   differenceFromPlan: "Difference from the plan",
   aheadOfPlan: "{time} ahead of the plan",
   behindPlan: "{time} behind the plan",
+  finishTime: "Finish time",
+  onPlan: "On plan",
 } as const;
 
 export type MessageKey = keyof typeof en;

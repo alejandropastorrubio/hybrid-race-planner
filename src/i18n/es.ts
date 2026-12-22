@@ -26,4 +26,6 @@ export const es: Record<MessageKey, string> = {
   differenceFromPlan: "Diferencia con el plan",
   aheadOfPlan: "{time} por delante del plan",
   behindPlan: "{time} por detrás del plan",
+  finishTime: "Tiempo final",
+  onPlan: "Según el plan",
 };

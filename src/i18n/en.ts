@@ -27,6 +27,14 @@ export const en = {
   behindPlan: "{time} behind the plan",
   finishTime: "Finish time",
   onPlan: "On plan",
+  splitsFromLaps: "Found from the laps on your watch.",
+  splitsFromPace: "Found from your pace, because the file has no laps that fit a race.",
+  errorNoRace: "No race of 8 runs and 8 stations was found in this file.",
+  errorDuration: "Write each time as minutes:seconds, under one hour.",
+  errorTarget: "Write the target as hours:minutes:seconds, for example 1:25:00.",
+  errorPlan: "Check the plan: the running share goes from 1 to 99%, the slowdown from -20 to 20%, and each weight is above 0.",
+  stationWeights: "Time of each station compared with the others",
+  cardAlt: "Debrief card with the splits and the difference from the plan",
 } as const;
 
 export type MessageKey = keyof typeof en;

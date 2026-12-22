@@ -28,4 +28,12 @@ export const ca: Record<MessageKey, string> = {
   behindPlan: "{time} per darrere del pla",
   finishTime: "Temps final",
   onPlan: "Segons el pla",
+  splitsFromLaps: "Calculats a partir de les voltes del rellotge.",
+  splitsFromPace: "Calculats a partir del ritme, perquè el fitxer no té voltes que encaixin amb una cursa.",
+  errorNoRace: "No s'ha trobat en aquest fitxer una cursa de 8 trams corrent i 8 estacions.",
+  errorDuration: "Escriu cada temps com a minuts:segons, per sota d'una hora.",
+  errorTarget: "Escriu l'objectiu com a hores:minuts:segons, per exemple 1:25:00.",
+  errorPlan: "Revisa el pla: la part corrent va de l'1 al 99 %, la pèrdua de ritme de -20 a 20 % i cada pes és més gran que 0.",
+  stationWeights: "Temps de cada estació comparat amb les altres",
+  cardAlt: "Targeta de resum amb els parcials i la diferència amb el pla",
 };

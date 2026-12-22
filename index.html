@@ -3,12 +3,75 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Only this site's own files may load, and nothing may be sent anywhere else. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="description" content="Plan and review a race of 8 km of running and 8 workout stations. Files stay on your device." />
+    <link rel="icon" href="data:," />
     <title>Hybrid race planner</title>
   </head>
   <body>
     <main id="app">
-      <h1>Hybrid race planner</h1>
-      <p>Work in progress. Nothing to try yet.</p>
+      <header>
+        <h1 data-i18n="appTitle">Hybrid race planner</h1>
+        <p data-i18n="appTagline">Plan and review a race of 8 km of running and 8 workout stations.</p>
+        <p class="note" data-i18n="privacyNote">Your file is read on this device and never uploaded.</p>
+        <p class="language">
+          <label for="language" data-i18n="language">Language</label>
+          <select id="language">
+            <option value="es" lang="es">Español</option>
+            <option value="ca" lang="ca">Català</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </p>
+      </header>
+
+      <section aria-labelledby="file-label">
+        <label id="file-label" for="file" class="file-label" data-i18n="loadFile">Load a watch file (FIT, TCX or GPX)</label>
+        <input id="file" type="file" accept=".fit,.tcx,.gpx" aria-describedby="file-error" />
+        <p id="file-error" class="error" role="alert"></p>
+      </section>
+
+      <section id="splits" aria-labelledby="splits-title" hidden>
+        <h2 id="splits-title" data-i18n="splitsTitle">Splits</h2>
+        <p id="splits-method"></p>
+        <p id="splits-unsure" class="warning" data-i18n="splitsUnsure" hidden></p>
+        <fieldset>
+          <legend data-i18n="editSplits">Correct the splits</legend>
+          <ol id="split-list" class="rows"></ol>
+        </fieldset>
+        <p class="total"><span data-i18n="finishTime">Finish time</span>: <output id="finish" for="split-list"></output></p>
+        <p id="splits-error" class="error" role="alert"></p>
+      </section>
+
+      <section id="plan" aria-labelledby="plan-title" hidden>
+        <h2 id="plan-title" data-i18n="planTitle">Pacing plan</h2>
+        <p class="field">
+          <label for="target" data-i18n="targetTime">Target time</label>
+          <input id="target" type="text" inputmode="decimal" autocomplete="off" placeholder="1:25:00" aria-describedby="plan-error" />
+        </p>
+        <p class="field">
+          <label for="run-share" data-i18n="assumptionRunShare">Share of the time spent running</label>
+          <span class="unit"><input id="run-share" type="number" min="1" max="99" step="1" value="50" aria-describedby="plan-error" /> %</span>
+        </p>
+        <p class="field">
+          <label for="run-fade" data-i18n="assumptionRunFade">Slowdown from one run to the next</label>
+          <span class="unit"><input id="run-fade" type="number" min="-20" max="20" step="0.5" value="0" aria-describedby="plan-error" /> %</span>
+        </p>
+        <details>
+          <summary data-i18n="stationWeights">Time of each station compared with the others</summary>
+          <ol id="weight-list" class="rows"></ol>
+        </details>
+        <p id="plan-error" class="error" role="alert"></p>
+        <button id="make" type="button" data-i18n="makeCard">Make the card</button>
+      </section>
+
+      <section id="card" hidden>
+        <img id="card-image" alt="" width="1080" height="1350" />
+        <a id="save" class="button" download="race-card.png" data-i18n="saveCard">Save the image</a>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

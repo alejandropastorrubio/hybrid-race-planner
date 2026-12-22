@@ -28,4 +28,12 @@ export const es: Record<MessageKey, string> = {
   behindPlan: "{time} por detrás del plan",
   finishTime: "Tiempo final",
   onPlan: "Según el plan",
+  splitsFromLaps: "Calculados a partir de las vueltas del reloj.",
+  splitsFromPace: "Calculados a partir del ritmo, porque el archivo no tiene vueltas que encajen con una carrera.",
+  errorNoRace: "No se ha encontrado en este archivo una carrera de 8 tramos corriendo y 8 estaciones.",
+  errorDuration: "Escribe cada tiempo como minutos:segundos, por debajo de una hora.",
+  errorTarget: "Escribe el objetivo como horas:minutos:segundos, por ejemplo 1:25:00.",
+  errorPlan: "Revisa el plan: la parte corriendo va de 1 a 99 %, la pérdida de ritmo de -20 a 20 % y cada peso es mayor que 0.",
+  stationWeights: "Tiempo de cada estación comparado con las demás",
+  cardAlt: "Tarjeta de resumen con los parciales y la diferencia con el plan",
 };

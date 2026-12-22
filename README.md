@@ -6,7 +6,7 @@ Plan and review hybrid fitness races of 8 km of running and 8 workout stations. 
 
 ## Run it locally
 
-Needs Node.js 20 or later.
+Needs Node.js 22.12 or later (Vitest 5 requires it).
 
 ```bash
 npm ci          # install the pinned dependencies

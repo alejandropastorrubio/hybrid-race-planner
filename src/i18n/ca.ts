@@ -26,4 +26,6 @@ export const ca: Record<MessageKey, string> = {
   differenceFromPlan: "Diferència amb el pla",
   aheadOfPlan: "{time} per davant del pla",
   behindPlan: "{time} per darrere del pla",
+  finishTime: "Temps final",
+  onPlan: "Segons el pla",
 };

@@ -1,0 +1,207 @@
+{
+  "scenario": "simulation",
+  "description": "Training simulation: 1 km warm-up, the full format at about 5:00 per km, 500 m cool-down.",
+  "seed": 587778159,
+  "startTime": "2026-02-14T18:15:00Z",
+  "sampleSeconds": 5,
+  "totalSeconds": 5405,
+  "raceStart": 405,
+  "raceEnd": 5209,
+  "segments": [
+    {
+      "kind": "run",
+      "index": 1,
+      "start": 405,
+      "end": 705,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 1,
+      "start": 705,
+      "end": 1021,
+      "metres": 0,
+      "station": "ski erg"
+    },
+    {
+      "kind": "run",
+      "index": 2,
+      "start": 1021,
+      "end": 1336,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 2,
+      "start": 1336,
+      "end": 1541,
+      "metres": 50,
+      "station": "sled push"
+    },
+    {
+      "kind": "run",
+      "index": 3,
+      "start": 1541,
+      "end": 1858,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 3,
+      "start": 1858,
+      "end": 2137,
+      "metres": 50,
+      "station": "sled pull"
+    },
+    {
+      "kind": "run",
+      "index": 4,
+      "start": 2137,
+      "end": 2467,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 4,
+      "start": 2467,
+      "end": 2734,
+      "metres": 80,
+      "station": "burpee broad jumps"
+    },
+    {
+      "kind": "run",
+      "index": 5,
+      "start": 2734,
+      "end": 3072,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 5,
+      "start": 3072,
+      "end": 3390,
+      "metres": 0,
+      "station": "rowing"
+    },
+    {
+      "kind": "run",
+      "index": 6,
+      "start": 3390,
+      "end": 3732,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 6,
+      "start": 3732,
+      "end": 3858,
+      "metres": 200,
+      "station": "farmers carry"
+    },
+    {
+      "kind": "run",
+      "index": 7,
+      "start": 3858,
+      "end": 4201,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 7,
+      "start": 4201,
+      "end": 4441,
+      "metres": 100,
+      "station": "sandbag lunges"
+    },
+    {
+      "kind": "run",
+      "index": 8,
+      "start": 4441,
+      "end": 4789,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 8,
+      "start": 4789,
+      "end": 5209,
+      "metres": 0,
+      "station": "wall balls"
+    }
+  ],
+  "lapsInTcx": [
+    {
+      "start": 0,
+      "end": 406
+    },
+    {
+      "start": 406,
+      "end": 706
+    },
+    {
+      "start": 706,
+      "end": 1021
+    },
+    {
+      "start": 1021,
+      "end": 1337
+    },
+    {
+      "start": 1337,
+      "end": 1545
+    },
+    {
+      "start": 1545,
+      "end": 1860
+    },
+    {
+      "start": 1860,
+      "end": 2138
+    },
+    {
+      "start": 2138,
+      "end": 2467
+    },
+    {
+      "start": 2467,
+      "end": 2735
+    },
+    {
+      "start": 2735,
+      "end": 3073
+    },
+    {
+      "start": 3073,
+      "end": 3390
+    },
+    {
+      "start": 3390,
+      "end": 3732
+    },
+    {
+      "start": 3732,
+      "end": 3861
+    },
+    {
+      "start": 3861,
+      "end": 4204
+    },
+    {
+      "start": 4204,
+      "end": 4441
+    },
+    {
+      "start": 4441,
+      "end": 4789
+    },
+    {
+      "start": 4789,
+      "end": 5213
+    },
+    {
+      "start": 5213,
+      "end": 5405
+    }
+  ],
+  "missedLapPressAfter": []
+}

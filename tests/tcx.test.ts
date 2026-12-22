@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseTcx } from "../src/parsers/tcx";
 import { ParseError, type Parser } from "../src/types";
@@ -144,5 +145,26 @@ describe("parseTcx", () => {
     const file = typeof content === "string" ? bytes(content) : content.buffer;
     expect(() => parseTcx(file)).toThrow(ParseError);
     expect(() => parseTcx(file)).toThrow(message);
+  });
+});
+
+describe("parseTcx on the synthetic race files", () => {
+  const dir = new URL("./fixtures/synthetic/", import.meta.url);
+  const read = (name: string): ArrayBuffer => {
+    const data = readFileSync(new URL(name, dir));
+    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+  };
+
+  it.each(["race-fast", "race-steady", "simulation"])("reads %s exactly as it was written", (scenario) => {
+    const truth = JSON.parse(readFileSync(new URL(`${scenario}.truth.json`, dir), "utf8")) as {
+      totalSeconds: number;
+      lapsInTcx: Array<{ start: number; end: number }>;
+    };
+    for (const variant of ["laps", "nolaps"]) {
+      const activity = parseTcx(read(`${scenario}.${variant}.tcx`));
+      expect(activity.laps).toEqual(variant === "laps" ? truth.lapsInTcx : [{ start: 0, end: truth.totalSeconds }]);
+      expect(activity.points.at(-1)?.time).toBe(truth.totalSeconds);
+      expect(activity.points.every((p) => p.heartRate !== undefined && p.distance !== undefined)).toBe(true);
+    }
   });
 });

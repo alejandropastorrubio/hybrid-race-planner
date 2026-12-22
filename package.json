@@ -1,0 +1,21 @@
+{
+  "name": "hybrid-race-planner",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Plan and review hybrid fitness races in the browser.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

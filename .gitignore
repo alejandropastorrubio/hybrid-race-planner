@@ -6,3 +6,6 @@ dist/
 *.tcx
 *.gpx
 !tests/fixtures/**
+# Keys never go in the repository.
+.env
+.env.*

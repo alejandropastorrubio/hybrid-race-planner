@@ -5,6 +5,9 @@
 // Usage (after npm run build; needs Google Chrome or Chromium):
 //   node --experimental-strip-types scripts/check-page.ts [--chrome /usr/bin/google-chrome] [--screenshots dir]
 //
+// With --images docs/images it draws the pictures of the README instead, from
+// the synthetic files: the card, the times and the plan.
+//
 // It uses only Node's own modules and talks to Chrome over the DevTools
 // protocol, so it adds no dependency. It is not part of npm test because CI
 // would need a browser.
@@ -21,6 +24,7 @@ const { values: options } = parseArgs({
   options: {
     chrome: { type: "string", default: "google-chrome" },
     screenshots: { type: "string" },
+    images: { type: "string" },
   },
 });
 
@@ -381,19 +385,64 @@ async function checkKeyboard(port: number, origin: string): Promise<string[]> {
   return problems;
 }
 
+/** Draws the pictures of the README, in English, from a file made by npm run fixtures. */
+async function drawImages(port: number, origin: string, directory: string): Promise<void> {
+  mkdirSync(directory, { recursive: true });
+  const page = await openPage(port, origin);
+  await page.evaluate(typeInto("#language", "en", "change"));
+  await setFile(page, join(fixtures, "synthetic/race-fast.laps.tcx"));
+  await page.waitFor("!document.getElementById('splits').hidden", "the splits");
+  await page.evaluate(typeInto("#target", "1:03:00"));
+  // The time from one section's top, as tall as the shorter of the two, so both pictures match.
+  const box = (id: string) =>
+    page.evaluate<{ y: number; height: number }>(
+      `(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return { y: r.top + scrollY, height: r.height }; })()`,
+    );
+  const [splits, plan] = [await box("splits"), await box("plan")];
+  const height = Math.min(splits.height, plan.height) + 16;
+  for (const [name, { y }] of [["times", splits], ["plan", plan]] as const) {
+    const { data } = await page.send<{ data: string }>("Page.captureScreenshot", {
+      captureBeyondViewport: true,
+      format: "png",
+      clip: { x: 0, y: y - 8, width: 375, height, scale: 1 },
+    });
+    writeFileSync(join(directory, `${name}.png`), Buffer.from(data, "base64"));
+  }
+  await page.evaluate("document.getElementById('make').click()");
+  await page.waitFor(
+    "!document.getElementById('card').hidden && document.getElementById('card-image').naturalWidth === 1080",
+    "the card",
+  );
+  const card = await page.evaluate<string>(
+    `(() => {
+      const image = document.getElementById("card-image");
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      return canvas.toDataURL("image/png").split(",")[1];
+    })()`,
+  );
+  writeFileSync(join(directory, "card.png"), Buffer.from(card, "base64"));
+  page.close();
+}
+
 const { server, origin } = await serve();
 const chrome = await startChrome();
 let failed = false;
-try {
-  for (const test of CASES) {
-    const problems = await checkCase(chrome.port, origin, test);
-    console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${test.file} -> ${test.expect}${problems.map((p) => `\n     ${p}`).join("")}`);
-    if (problems.length > 0) failed = true;
-  }
-  const problems = await checkKeyboard(chrome.port, origin);
-  console.log(`${problems.length === 0 ? "ok  " : "FAIL"} from a file to the card with the keyboard only${problems.map((p) => `\n     ${p}`).join("")}`);
+const report = (what: string, problems: string[]) => {
+  console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${what}${problems.map((p) => `\n     ${p}`).join("")}`);
   if (problems.length > 0) failed = true;
-  console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
+};
+try {
+  if (options.images) {
+    await drawImages(chrome.port, origin, resolve(options.images));
+    console.log(`Images written to ${options.images}`);
+  } else {
+    for (const test of CASES) report(`${test.file} -> ${test.expect}`, await checkCase(chrome.port, origin, test));
+    report("from a file to the card with the keyboard only", await checkKeyboard(chrome.port, origin));
+    console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
+  }
 } finally {
   chrome.stop();
   server.close();

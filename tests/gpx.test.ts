@@ -83,6 +83,10 @@ describe("parseGpx", () => {
     expect(parseGpx(encode(text))).toEqual(parseGpx(encode(SMALL_GPX)));
   });
 
+  it.each(["Run & lift", "Run&nbsp;1", "Run &amp lift", "100% &"])("reads a file with the unescaped name %j", (name) => {
+    expect(parseGpx(encode(SMALL_GPX.replace("Test race", name)))).toEqual(parseGpx(encode(SMALL_GPX)));
+  });
+
   it("sorts points that are out of order", () => {
     const text = SMALL_GPX.replace("09:00:10Z", "08:59:50Z");
     const points = parseGpx(encode(text)).points;

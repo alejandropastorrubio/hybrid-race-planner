@@ -2,7 +2,7 @@
 // Browsers have DOMParser, but tests run in Node, which does not. This reader
 // covers what watch exports use: elements, attributes, text, CDATA, comments,
 // processing instructions and the five named entities plus numeric ones.
-// It does not read DTDs or expand custom entities.
+// It does not read DTDs. Entities it does not know stay in the text as written.
 
 /** One element. Names keep their namespace prefix; use `localName` to compare. */
 export interface XmlElement {
@@ -60,21 +60,20 @@ const NAMED_ENTITIES: Record<string, string> = {
   apos: "'",
 };
 
-function decodeEntities(raw: string, offset: number): string {
-  if (!raw.includes("&")) return raw;
-  return raw.replace(/&([^;&\s]*);?/g, (match, body: string) => {
-    if (!match.endsWith(";")) {
-      throw new XmlError(`Unfinished entity near character ${offset}.`);
-    }
-    const named = NAMED_ENTITIES[body];
-    if (named !== undefined) return named;
-    const numeric = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(body);
-    if (numeric) {
-      const code = numeric[1] !== undefined ? parseInt(numeric[1], 16) : parseInt(numeric[2] ?? "", 10);
-      if (code > 0 && code <= 0x10ffff) return String.fromCodePoint(code);
-    }
-    throw new XmlError(`Unknown entity "&${body};" near character ${offset}.`);
-  });
+/**
+ * Replaces the entities this reader knows. Anything else that starts with "&"
+ * stays as it is: some tools write names such as "Run & lift" without escaping
+ * them, and that is no reason to refuse the whole race.
+ */
+function decodeEntities(raw: string): string {
+  return raw.replace(
+    /&(?:(lt|gt|amp|quot|apos)|#x([0-9a-fA-F]+)|#([0-9]+));/g,
+    (match, name?: string, hex?: string, decimal?: string) => {
+      if (name !== undefined) return NAMED_ENTITIES[name] ?? match;
+      const code = hex !== undefined ? parseInt(hex, 16) : parseInt(decimal ?? "", 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    },
+  );
 }
 
 const NAME = /^[A-Za-z_][\w.:-]*/;
@@ -91,7 +90,7 @@ function parseAttributes(source: string, offset: number): Record<string, string>
     if (!match) throw new XmlError(`Malformed attribute near character ${offset + position}.`);
     const name = match[1] ?? "";
     if (Object.hasOwn(attributes, name)) throw new XmlError(`Repeated attribute "${name}" near character ${offset}.`);
-    attributes[name] = decodeEntities(match[2] ?? match[3] ?? "", offset + position);
+    attributes[name] = decodeEntities(match[2] ?? match[3] ?? "");
     position = ATTRIBUTE.lastIndex;
   }
   return attributes;
@@ -125,7 +124,7 @@ export function parseXml(source: string): XmlElement {
       if (stack.length === 0) appendText(source.slice(position), position);
       break;
     }
-    if (lt > position) appendText(decodeEntities(source.slice(position, lt), position), position);
+    if (lt > position) appendText(decodeEntities(source.slice(position, lt)), position);
     position = lt;
 
     if (source.startsWith("<!--", position)) {

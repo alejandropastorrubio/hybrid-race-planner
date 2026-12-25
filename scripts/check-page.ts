@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, resolve } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
@@ -26,7 +26,7 @@ const { values: options } = parseArgs({
 
 const root = resolve(import.meta.dirname, "..");
 const dist = join(root, "dist");
-const fixtures = join(root, "tests", "fixtures", "synthetic");
+const fixtures = join(root, "tests", "fixtures");
 if (!existsSync(join(dist, "index.html"))) throw new Error("Run npm run build first.");
 
 const TYPES: Record<string, string> = {
@@ -140,23 +140,76 @@ async function startChrome(): Promise<{ stop: () => void; port: number }> {
 }
 
 interface Case {
+  /** Path under tests/fixtures, or only a name when `content` is given. */
   file: string;
-  expect: "card" | "errorUnknownFormat";
+  /** "card", or the key of the error the page must show. */
+  expect: "card" | "errorUnknownFormat" | "errorFileIncomplete";
+  /** The file's text when it is not one of the committed fixtures. */
+  content?: string;
+  /** Type the 16 times instead of using the ones found. */
+  byHand?: boolean;
+  /** What the page must say about the file, in each language. */
+  says?: Record<"es" | "ca" | "en", string[]>;
 }
 
+/** Half an hour with the watch on: heart rate only, no laps pressed and no distance. */
+const NO_RACE = `<?xml version="1.0"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Other"><Id>2026-03-01T09:00:00Z</Id>
+<Lap StartTime="2026-03-01T09:00:00Z"><TotalTimeSeconds>1800</TotalTimeSeconds><Track>${Array.from({ length: 361 }, (_, i) => {
+  const time = new Date(Date.UTC(2026, 2, 1, 9) + i * 5000).toISOString();
+  return `<Trackpoint><Time>${time}</Time><HeartRateBpm><Value>${120 + (i % 30)}</Value></HeartRateBpm></Trackpoint>`;
+}).join("\n")}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+
+const NO_LAPS_NO_DISTANCE = {
+  es: ["El reloj no guardó vueltas.", "El reloj no guardó la distancia.", "elige en el reloj un modo que guarde vueltas"],
+  ca: ["El rellotge no va desar voltes.", "El rellotge no va desar la distància.", "tria al rellotge un mode que desi voltes"],
+  en: ["The watch recorded no laps.", "The watch recorded no distance.", "choose a mode on the watch that saves laps"],
+};
+
+const GPX_WITHOUT_LAPS = {
+  es: ["Un archivo GPX no guarda las vueltas", "FIT o TCX"],
+  ca: ["Un fitxer GPX no desa les voltes", "FIT o TCX"],
+  en: ["A GPX file does not keep the laps", "FIT or TCX"],
+};
+
 const CASES: Case[] = [
-  { file: "race-fast.laps.tcx", expect: "card" },
-  { file: "race-steady.nolaps.tcx", expect: "card" },
-  { file: "simulation.gpx", expect: "card" },
-  { file: "race-fast.truth.json", expect: "errorUnknownFormat" },
+  { file: "synthetic/race-fast.laps.tcx", expect: "card" },
+  { file: "synthetic/race-steady.nolaps.tcx", expect: "card" },
+  { file: "synthetic/simulation.gpx", expect: "card", says: GPX_WITHOUT_LAPS },
+  { file: "hiit/hiit-every-press.fit", expect: "card", says: NO_LAPS_NO_DISTANCE },
+  { file: "hiit/hiit-missed-and-extra.fit", expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
+  { file: "no-race.tcx", content: NO_RACE, expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
+  { file: "synthetic/race-fast.truth.json", expect: "errorUnknownFormat" },
+  {
+    file: "cut-short.tcx",
+    content: NO_RACE.slice(0, 2000),
+    expect: "errorFileIncomplete",
+    says: {
+      es: ["Este archivo TCX está incompleto."],
+      ca: ["Aquest fitxer TCX està incomplet."],
+      en: ["This TCX file is cut short."],
+    },
+  },
 ];
 
-async function checkCase(port: number, origin: string, test: Case): Promise<string[]> {
+/** Sets a field as a user would, so the page sees the change. */
+const typeInto = (selector: string, value: string, event = "input") =>
+  `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("${event}", { bubbles: true })); })()`;
+
+const uploads = mkdtempSync(join(tmpdir(), "check-page-files-"));
+function pathOf(test: Case): string {
+  if (test.content === undefined) return join(fixtures, test.file);
+  const path = join(uploads, test.file);
+  writeFileSync(path, test.content);
+  return path;
+}
+
+/** Opens the page at phone size. */
+async function openPage(port: number, origin: string): Promise<Cdp> {
   const target = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json()) as {
     webSocketDebuggerUrl: string;
   };
   const page = await Cdp.open(target.webSocketDebuggerUrl);
-  const problems: string[] = [];
   await page.send("Network.enable");
   await page.send("Page.enable");
   await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
@@ -167,39 +220,88 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   });
   await page.send("Page.navigate", { url: `${origin}/` });
   await page.waitFor("document.readyState === 'complete'", "the page to load");
-  const loaded = page.events.length;
+  return page;
+}
 
+async function setFile(page: Cdp, path: string): Promise<void> {
   const { root: documentRoot } = await page.send<{ root: { nodeId: number } }>("DOM.getDocument");
   const { nodeId } = await page.send<{ nodeId: number }>("DOM.querySelector", { nodeId: documentRoot.nodeId, selector: "#file" });
-  await page.send("DOM.setFileInputFiles", { nodeId, files: [join(fixtures, test.file)] });
+  await page.send("DOM.setFileInputFiles", { nodeId, files: [path] });
+}
+
+async function checkCase(port: number, origin: string, test: Case): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const loaded = page.events.length;
+  await setFile(page, pathOf(test));
+  const shownName = async (when: string) => {
+    const name = await page.evaluate<string>("document.getElementById('file-name').textContent");
+    if (name !== basename(test.file)) problems.push(`${when}, the page shows the file name "${name}"`);
+  };
 
   if (test.expect === "card") {
     await page.waitFor("!document.getElementById('splits').hidden", "the splits");
     const rows = await page.evaluate<number>("document.querySelectorAll('#split-list input').length");
     if (rows !== 16) problems.push(`${rows} split rows instead of 16`);
+    await shownName("after loading");
+    for (const [language, texts] of Object.entries(test.says ?? {})) {
+      await page.evaluate(typeInto("#language", language, "change"));
+      const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
+      for (const text of texts) if (!shown.includes(text)) problems.push(`in ${language}, the page does not say "${text}"`);
+    }
+    if (test.byHand) {
+      const before = await page.evaluate<string[]>("[...document.querySelectorAll('#split-list input')].map((e) => e.value)");
+      // Without the times there is no card, only a message on the first empty one.
+      if (before.includes("")) {
+        await page.evaluate("document.getElementById('make').click()");
+        const focused = await page.evaluate<string>("document.activeElement.id");
+        if (focused !== `split-${before.indexOf("")}`) problems.push(`focus on ${focused} instead of the first empty time`);
+      }
+      for (let i = 0; i < 16; i++) await page.evaluate(typeInto(`#split-${i}`, i % 2 === 0 ? "4:50" : "4:10"));
+      const finish = await page.evaluate<string>("document.getElementById('finish').value");
+      if (finish !== "1:12:00") problems.push(`finish time ${finish} instead of 1:12:00`);
+      const target = await page.evaluate<string>("document.getElementById('target').value");
+      if (target !== "1:12:00") problems.push(`target ${target} instead of 1:12:00`);
+    }
+    // The targets on the page add up to the target time, and follow it.
+    for (const [typed, seconds] of [["1:10:07", 4207], ["1:15:00", 4500]] as const) {
+      await page.evaluate(typeInto("#target", typed));
+      const targets = await page.evaluate<string[]>("[...document.querySelectorAll('#target-rows td')].map((e) => e.textContent)");
+      const sum = targets.reduce((total, text) => total + Number(text.split(":")[0]) * 60 + Number(text.split(":")[1]), 0);
+      if (targets.length !== 16 || sum !== seconds) problems.push(`${targets.length} targets that add up to ${sum} s instead of ${seconds} s`);
+    }
     await page.evaluate("document.getElementById('make').click()");
     await page.waitFor(
       "!document.getElementById('card').hidden && document.getElementById('card-image').naturalWidth === 1080",
       "the card",
     );
     // Switching language redraws the card in the new language.
-    await page.evaluate("const s = document.getElementById('language'); s.value = 'ca'; s.dispatchEvent(new Event('change'))");
+    await page.evaluate(typeInto("#language", "ca", "change"));
     await page.waitFor(
-      "!document.getElementById('card').hidden && document.getElementById('card-image').alt.startsWith('Targeta')",
+      "!document.getElementById('card').hidden && document.getElementById('card-image').alt.startsWith('Targeta amb')",
       "the card in Catalan",
     );
+    await shownName("after changing the language");
+    const status = await page.evaluate<string>("document.getElementById('file-status').textContent");
+    if (status !== "") problems.push(`after changing the language, the status still says "${status}"`);
     const width = await page.evaluate<number>("document.documentElement.scrollWidth");
     if (width > 375) problems.push(`the page is ${width} px wide at 375 px`);
   } else {
     await page.waitFor("document.getElementById('file-error').textContent.length > 0", "the error");
     const key = await page.evaluate<string>("document.getElementById('file-error').dataset.key");
     if (key !== test.expect) problems.push(`error ${key} instead of ${test.expect}`);
+    await shownName("after the error");
+    for (const [language, texts] of Object.entries(test.says ?? {})) {
+      await page.evaluate(typeInto("#language", language, "change"));
+      const shown = await page.evaluate<string>("document.getElementById('file-error').innerText");
+      for (const text of texts) if (!shown.includes(text)) problems.push(`in ${language}, the error does not say "${text}"`);
+    }
   }
 
   if (options.screenshots) {
     mkdirSync(options.screenshots, { recursive: true });
     const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: true, format: "png" });
-    writeFileSync(join(options.screenshots, `${test.file}.png`), Buffer.from(shot.data, "base64"));
+    writeFileSync(join(options.screenshots, `${basename(test.file)}.png`), Buffer.from(shot.data, "base64"));
   }
 
   const requests = page.events
@@ -218,6 +320,83 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   return problems;
 }
 
+interface AxNode {
+  ignored: boolean;
+  role?: { value: string };
+  name?: { value: string };
+  backendDOMNodeId?: number;
+}
+
+/**
+ * Goes from a file to the card with the keyboard only, at 375 px, and reads
+ * what a screen reader would get: the name of each control on the way, the
+ * status after loading and the text of the card.
+ */
+async function checkKeyboard(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const press = async (key: string, code: number, text?: string) => {
+    await page.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code: key, windowsVirtualKeyCode: code, text });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code });
+  };
+  const focused = () => page.evaluate<string>("document.activeElement.id || document.activeElement.tagName");
+  const tabTo = async (id: string, limit: number): Promise<void> => {
+    for (let i = 0; i < limit; i++) {
+      await press("Tab", 9);
+      visited.push(await focused());
+      const ring = await page.evaluate<boolean>(
+        "(() => { const e = document.activeElement; const shown = e.id === 'file' ? e.parentElement : e; return getComputedStyle(shown).outlineStyle !== 'none'; })()",
+      );
+      if (!ring) problems.push(`no focus ring on ${visited.at(-1)}`);
+      if (visited.at(-1) === id) return;
+    }
+    problems.push(`the Tab key does not reach #${id}: ${visited.join(", ")}`);
+  };
+  const visited: string[] = [];
+
+  await page.evaluate(typeInto("#language", "en", "change"));
+  await tabTo("file", 5);
+  // Enter opens the browser's file dialog, which a script cannot use, so the file is set directly.
+  await setFile(page, join(fixtures, "hiit/hiit-every-press.fit"));
+  await page.waitFor("document.getElementById('file-status').textContent.length > 0", "the status");
+  if ((await focused()) !== "file") problems.push(`loading a file moved the focus to ${await focused()}`);
+  await tabTo("split-0", 5);
+  await tabTo("split-15", 16);
+  await tabTo("target", 2);
+  await page.send("Input.insertText", { text: "x" });
+  await tabTo("make", 8);
+  await press("Enter", 13, "\r");
+  if ((await focused()) !== "target") problems.push(`a wrong target moved the focus to ${await focused()}`);
+  await page.evaluate("document.activeElement.select()");
+  await page.send("Input.insertText", { text: "1:05:00" });
+  await tabTo("make", 8);
+  await press("Enter", 13, "\r");
+  await page.waitFor("!document.getElementById('card').hidden", "the card");
+  if ((await focused()) !== "card-title") problems.push(`the card did not get the focus: ${await focused()}`);
+  await press("Tab", 9);
+  if ((await focused()) !== "save") problems.push(`the button after the card is ${await focused()}`);
+
+  const { nodes } = await page.send<{ nodes: AxNode[] }>("Accessibility.getFullAXTree");
+  const controls = nodes.filter((n) => !n.ignored && /^(textbox|spinbutton|button|link|combobox|image|DisclosureTriangle)$/.test(n.role?.value ?? ""));
+  for (const node of controls) if (!node.name?.value) problems.push(`a ${node.role?.value} has no name`);
+  const spoken = nodes.filter((n) => !n.ignored).map((n) => `${n.role?.value}: ${n.name?.value ?? ""}`);
+  for (const text of [
+    "button: Load a watch file (FIT, TCX or GPX)",
+    "textbox: Run 1",
+    "textbox: Station 8",
+    "textbox: Target time",
+    "heading: Debrief card",
+    "link: Save the image",
+  ]) {
+    if (!spoken.some((line) => line.startsWith(text))) problems.push(`a screen reader does not get "${text}"`);
+  }
+  if (!spoken.some((line) => /^image: Card with the 16 times\. Finish time \d.*Strongest: .+Weakest: /.test(line))) {
+    problems.push("the card has no text with its result");
+  }
+  page.close();
+  return problems;
+}
+
 const { server, origin } = await serve();
 const chrome = await startChrome();
 let failed = false;
@@ -227,9 +406,13 @@ try {
     console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${test.file} -> ${test.expect}${problems.map((p) => `\n     ${p}`).join("")}`);
     if (problems.length > 0) failed = true;
   }
+  const problems = await checkKeyboard(chrome.port, origin);
+  console.log(`${problems.length === 0 ? "ok  " : "FAIL"} from a file to the card with the keyboard only${problems.map((p) => `\n     ${p}`).join("")}`);
+  if (problems.length > 0) failed = true;
   console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
 } finally {
   chrome.stop();
   server.close();
+  rmSync(uploads, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

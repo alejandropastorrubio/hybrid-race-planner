@@ -2,13 +2,22 @@
 // a time and sometimes a heart rate in a Garmin TrackPointExtension. GPX has
 // no laps, so the activity always has an empty lap list and the splits have
 // to be found from pace (H7).
-//
-// The parser scans the XML text instead of using DOMParser, so it runs the
-// same in the browser and in Node tests with no extra dependency. It only
-// reads the elements it needs and checks enough structure to reject broken
-// or truncated files with a clear message.
 
 import { ParseError, type Activity, type Point } from "../types";
+import {
+  XmlError,
+  descendantsNamed,
+  hasOpeningTag,
+  hasOpeningTagInBytes,
+  localName,
+  parseXml,
+  readXmlText,
+  textAt,
+  type XmlElement,
+} from "./xml";
+
+/** For the text of an error. */
+const GPX = { format: "GPX" } as const;
 
 /** Mean radius of the Earth in metres (IUGG). */
 export const EARTH_RADIUS_M = 6_371_008.8;
@@ -29,29 +38,40 @@ export function haversineMetres(
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
-// An optional namespace prefix such as "gpx:" or "gpxtpx:".
-const PREFIX = String.raw`(?:[A-Za-z_][\w.-]*:)?`;
-const TRKPT_OPEN = new RegExp(String.raw`<${PREFIX}trkpt\b`, "g");
-const TRKPT = new RegExp(
-  String.raw`<${PREFIX}trkpt\b([^>]*?)(?:\/>|>([\s\S]*?)<\/${PREFIX}trkpt\s*>)`,
-  "g",
-);
-const TIME = new RegExp(String.raw`<${PREFIX}time\s*>([^<]*)<\/${PREFIX}time\s*>`);
-const HEART_RATE = new RegExp(String.raw`<${PREFIX}hr\s*>([^<]*)<\/${PREFIX}hr\s*>`);
-
-function attribute(attributes: string, name: string): string | undefined {
-  const match = new RegExp(String.raw`\b${name}\s*=\s*(?:"([^"]*)"|'([^']*)')`).exec(
-    attributes,
-  );
-  return match ? (match[1] ?? match[2]) : undefined;
+/** The root <gpx> element. Throws a ParseError when there is none. */
+function readRoot(file: ArrayBuffer): XmlElement {
+  let text: string;
+  try {
+    text = readXmlText(file);
+  } catch (error) {
+    if (error instanceof XmlError) {
+      const code = hasOpeningTagInBytes(file, "gpx") ? "damaged" : "wrong-format";
+      throw new ParseError(code, "This file is not a GPX file: it is not readable text.", GPX);
+    }
+    throw error;
+  }
+  let root: XmlElement;
+  try {
+    root = parseXml(text);
+  } catch (error) {
+    if (!(error instanceof XmlError)) throw error;
+    if (!hasOpeningTag(text, "gpx")) {
+      throw new ParseError(text.trim() === "" ? "empty" : "wrong-format", "This file is not a GPX file.", GPX);
+    }
+    if (error.truncated) {
+      throw new ParseError("incomplete", "This GPX file is incomplete: it ends before the closing </gpx>.", GPX);
+    }
+    throw new ParseError("damaged", `This GPX file is damaged and cannot be read. ${error.message}`, GPX);
+  }
+  if (localName(root) !== "gpx") throw new ParseError("wrong-format", "This file is not a GPX file.", GPX);
+  return root;
 }
 
-function decode(file: ArrayBuffer): string {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(file);
-  } catch {
-    throw new ParseError("This file is not a GPX file: it is not readable text.");
-  }
+/** A coordinate in degrees, or undefined when it is missing, not a number or out of range. */
+function readDegrees(text: string | undefined, limit: number): number | undefined {
+  if (text === undefined || text.trim() === "") return undefined;
+  const value = Number(text);
+  return Math.abs(value) <= limit ? value : undefined;
 }
 
 interface RawPoint {
@@ -61,63 +81,38 @@ interface RawPoint {
   heartRate?: number;
 }
 
+function readTrackPoint(element: XmlElement, number: number): RawPoint {
+  const latitude = readDegrees(element.attributes.lat, 90);
+  const longitude = readDegrees(element.attributes.lon, 180);
+  if (latitude === undefined || longitude === undefined) {
+    throw new ParseError("no-position", `Track point ${number} of this GPX file has no valid position.`, {
+      ...GPX,
+      n: number,
+    });
+  }
+  const time = textAt(element, "time");
+  if (!time) {
+    throw new ParseError(
+      "no-time",
+      `Track point ${number} of this GPX file has no time. A recorded activity is needed, not a planned route.`,
+      GPX,
+    );
+  }
+  const epochMs = Date.parse(time);
+  if (Number.isNaN(epochMs)) {
+    throw new ParseError("bad-time", `Track point ${number} of this GPX file has a time that cannot be read.`, GPX);
+  }
+  const point: RawPoint = { epochMs, latitude, longitude };
+  // The heart rate sits in an extension, at a depth that depends on the watch.
+  const heartRate = Number(descendantsNamed(element, "hr")[0]?.text);
+  if (Number.isFinite(heartRate) && heartRate > 0) point.heartRate = heartRate;
+  return point;
+}
+
 /** Reads a GPX file into an Activity. Throws a ParseError when it cannot. */
 export function parseGpx(file: ArrayBuffer): Activity {
-  // Comments could hide or fake elements, so drop them first.
-  const text = decode(file).replace(/<!--[\s\S]*?-->/g, "");
-
-  if (!new RegExp(String.raw`<${PREFIX}gpx\b`).test(text)) {
-    throw new ParseError("This file is not a GPX file.");
-  }
-  if (!new RegExp(String.raw`<\/${PREFIX}gpx\s*>\s*$`).test(text)) {
-    throw new ParseError("This GPX file is incomplete: it ends before the closing </gpx>.");
-  }
-
-  const raw: RawPoint[] = [];
-  let found = 0;
-  for (const match of text.matchAll(TRKPT)) {
-    found++;
-    const number = found;
-    const attributes = match[1] ?? "";
-    const body = match[2] ?? "";
-    const latitude = Number(attribute(attributes, "lat"));
-    const longitude = Number(attribute(attributes, "lon"));
-    if (
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude) ||
-      attribute(attributes, "lat")?.trim() === "" ||
-      attribute(attributes, "lon")?.trim() === "" ||
-      Math.abs(latitude) > 90 ||
-      Math.abs(longitude) > 180
-    ) {
-      throw new ParseError(`Track point ${number} of this GPX file has no valid position.`);
-    }
-    const timeText = TIME.exec(body)?.[1]?.trim();
-    if (!timeText) {
-      throw new ParseError(
-        `Track point ${number} of this GPX file has no time. A recorded activity is needed, not a planned route.`,
-      );
-    }
-    const epochMs = Date.parse(timeText);
-    if (Number.isNaN(epochMs)) {
-      throw new ParseError(`Track point ${number} of this GPX file has a time that cannot be read.`);
-    }
-    const point: RawPoint = { epochMs, latitude, longitude };
-    const hrText = HEART_RATE.exec(body)?.[1]?.trim();
-    if (hrText) {
-      const heartRate = Number(hrText);
-      if (Number.isFinite(heartRate) && heartRate > 0) point.heartRate = heartRate;
-    }
-    raw.push(point);
-  }
-
-  const opened = text.match(TRKPT_OPEN)?.length ?? 0;
-  if (opened !== found) {
-    throw new ParseError("This GPX file is damaged: a track point is not closed properly.");
-  }
-  if (raw.length === 0) {
-    throw new ParseError("This GPX file has no track points.");
-  }
+  const raw = descendantsNamed(readRoot(file), "trkpt").map((element, i) => readTrackPoint(element, i + 1));
+  if (raw.length === 0) throw new ParseError("no-samples", "This GPX file has no track points.", GPX);
 
   // Watches write points in order, but a stable sort costs little and keeps
   // the promise that points are sorted by time.

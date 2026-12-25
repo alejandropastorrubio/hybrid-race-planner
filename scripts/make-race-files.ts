@@ -160,7 +160,7 @@ interface Phase {
   index: number;
   start: number;
   end: number;
-  /** Runs, warm-up and cool-down are on the loop; stations are in a lane beside it. */
+  /** Runs, warm-up and cool-down are on the loop; stations are in a lane that starts on it. */
   place: "loop" | "lane";
   pieces: Piece[];
   /** Heart rate the athlete settles at during this phase. */
@@ -199,6 +199,7 @@ export interface Simulation {
 }
 
 const LOOP_METRES = 250;
+/** Longest way out from the start line at a station before turning back. */
 const LANE_METRES = 25;
 const WALK_SPEED = 1.4;
 const GPS_NOISE_METRES = 2.5;
@@ -299,7 +300,8 @@ export function simulate(scenario: Scenario, seed: number): Simulation {
     const current = phaseAt(phases, t);
     const travelled = metresAt(current, t);
     const intoPhase = travelled - current.pieces[0]!.fromMetres;
-    const [x, y] = current.place === "loop" ? loopPosition(intoPhase) : lanePosition(intoPhase);
+    const phaseMetres = current.pieces.at(-1)!.toMetres - current.pieces[0]!.fromMetres;
+    const [x, y] = current.place === "loop" ? loopPosition(intoPhase) : lanePosition(intoPhase, phaseMetres);
     const noisyX = x + GPS_NOISE_METRES * normal(rng);
     const noisyY = y + GPS_NOISE_METRES * normal(rng);
     heartRate += (current.heartRateTarget - heartRate) * (1 - Math.exp(-(t - previousTime) / HEART_RATE_LAG_SECONDS));
@@ -342,11 +344,16 @@ function loopPosition(metres: number): [number, number] {
   return [-radius * Math.sin(angle), radius + radius * Math.cos(angle)];
 }
 
-/** Stations happen in a 25 m lane inside the loop, walked back and forth. */
-function lanePosition(metres: number): [number, number] {
-  const along = metres % (2 * LANE_METRES);
-  const x = along <= LANE_METRES ? along : 2 * LANE_METRES - along;
-  return [25 + x, 12];
+/**
+ * Stations happen in a lane that crosses the loop from its start line, walked
+ * there and back a whole number of times. So a station starts and ends where
+ * the runs do, and the position never jumps.
+ */
+function lanePosition(metres: number, stationMetres: number): [number, number] {
+  if (stationMetres === 0) return [0, 0];
+  const roundTrip = stationMetres / Math.ceil(stationMetres / (2 * LANE_METRES));
+  const along = metres % roundTrip;
+  return [0, Math.min(along, roundTrip - along)];
 }
 
 function round(value: number, digits: number): number {

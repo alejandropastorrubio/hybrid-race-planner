@@ -11,7 +11,21 @@
 // - A sample field that is not a number is left out; the sample is kept.
 
 import { ParseError, type Activity, type Lap, type Point } from "../types";
-import { XmlError, childNamed, childrenNamed, localName, parseXml, textAt, type XmlElement } from "./xml";
+import {
+  XmlError,
+  childNamed,
+  childrenNamed,
+  hasOpeningTag,
+  hasOpeningTagInBytes,
+  localName,
+  parseXml,
+  readXmlText,
+  textAt,
+  type XmlElement,
+} from "./xml";
+
+/** For the text of an error. */
+const TCX = { format: "TCX" } as const;
 
 function readNumber(text: string | undefined): number | undefined {
   if (text === undefined || text === "") return undefined;
@@ -22,13 +36,13 @@ function readNumber(text: string | undefined): number | undefined {
 function readTime(text: string | undefined, where: string): number {
   // Date.parse accepts many shapes; TCX uses ISO 8601, so require that.
   if (text === undefined || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.test(text)) {
-    throw new ParseError(`This TCX file has ${where} with a time that cannot be read: "${text ?? ""}".`);
+    throw new ParseError("bad-time", `This TCX file has ${where} with a time that cannot be read: "${text ?? ""}".`, TCX);
   }
   // A time without a zone is read as UTC, not as the local time of the browser.
   const zoned = /(Z|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`;
   const milliseconds = Date.parse(zoned);
   if (Number.isNaN(milliseconds)) {
-    throw new ParseError(`This TCX file has ${where} with a time that cannot be read: "${text}".`);
+    throw new ParseError("bad-time", `This TCX file has ${where} with a time that cannot be read: "${text}".`, TCX);
   }
   return milliseconds / 1000;
 }
@@ -73,36 +87,44 @@ function readLap(lap: XmlElement): RawLap {
   };
 }
 
-/** Parses a TCX file. Throws a ParseError with a message for the user. */
+/** Parses a TCX file. Throws a ParseError when it cannot. */
 export function parseTcx(file: ArrayBuffer): Activity {
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(file);
-  } catch {
-    throw new ParseError("This file is not a TCX file: it is not text.");
+    text = readXmlText(file);
+  } catch (error) {
+    if (error instanceof XmlError) {
+      const code = hasOpeningTagInBytes(file, "TrainingCenterDatabase") ? "damaged" : "wrong-format";
+      throw new ParseError(code, "This file is not a TCX file: it is not text.", TCX);
+    }
+    throw error;
   }
-  if (text.trim() === "") throw new ParseError("This file is empty.");
+  if (text.trim() === "") throw new ParseError("empty", "This file is empty.", TCX);
 
   let root: XmlElement;
   try {
     root = parseXml(text);
   } catch (error) {
     if (error instanceof XmlError) {
-      throw new ParseError(`This TCX file is damaged and cannot be read. ${error.message}`);
+      if (!hasOpeningTag(text, "TrainingCenterDatabase")) {
+        throw new ParseError("wrong-format", "This file is not a TCX file.", TCX);
+      }
+      const code = error.truncated ? "incomplete" : "damaged";
+      throw new ParseError(code, `This TCX file is damaged and cannot be read. ${error.message}`, TCX);
     }
     throw error;
   }
   if (localName(root) !== "TrainingCenterDatabase") {
-    throw new ParseError("This file is not a TCX file.");
+    throw new ParseError("wrong-format", "This file is not a TCX file.", TCX);
   }
 
   const activities = childNamed(root, "Activities");
   const activity = activities && childNamed(activities, "Activity");
-  if (!activity) throw new ParseError("This TCX file has no activity in it.");
+  if (!activity) throw new ParseError("no-samples", "This TCX file has no activity in it.", TCX);
 
   const rawLaps = childrenNamed(activity, "Lap").map(readLap);
   const rawPoints = rawLaps.flatMap((lap) => lap.points);
-  if (rawPoints.length === 0) throw new ParseError("This TCX file has no recorded samples.");
+  if (rawPoints.length === 0) throw new ParseError("no-samples", "This TCX file has no recorded samples.", TCX);
 
   // A loop, not Math.min(...array): long files can exceed the argument limit.
   let origin = Infinity;

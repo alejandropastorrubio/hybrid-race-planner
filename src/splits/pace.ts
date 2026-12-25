@@ -78,8 +78,8 @@ export function splitsFromPace(activity: Activity): PaceSplits | null {
   const { start, duration } = source;
   if (duration > MAX_SECONDS) return null;
   const steps = Math.floor(duration / STEP_SECONDS);
-  const minimumSteps = 8 * (RUN_SECONDS.min + STATION_SECONDS.min);
-  if (steps * STEP_SECONDS < minimumSteps) return null;
+  const minimumSeconds = 8 * (RUN_SECONDS.min + STATION_SECONDS.min);
+  if (steps * STEP_SECONDS < minimumSeconds) return null;
 
   const distance = source.grid(steps);
   const speed = new Float64Array(steps);
@@ -286,7 +286,8 @@ function bestCuts(grid: Grid, runMetres: number): number[] | null {
     from.push(back);
   }
 
-  // After the race pays like a station, so slow time there stays in the last station.
+  // After the race, slow steps cost as they do in a run, so standing still
+  // after the finish stays in the last station.
   const last = cost[pieces] as Float64Array;
   let end = -1;
   let best = Infinity;

@@ -37,7 +37,7 @@ const ui = {
   reasons: element("reasons"),
   reasonList: element("reason-list"),
   checkFirst: element("check-first"),
-  tipLapMode: element("tip-lap-mode"),
+  tip: element("tip"),
   marks: element<HTMLDetailsElement>("marks"),
   markRows: element("mark-rows"),
   splitList: element<HTMLOListElement>("split-list"),
@@ -138,7 +138,8 @@ function showReading(reading: RaceReading): void {
   const segments = reading.check.map((i) => segmentLabel(language, order[i]!)).join(", ");
   ui.checkFirst.hidden = segments === "";
   ui.checkFirst.textContent = segments ? t(language, "checkFirst", { segments }) : "";
-  ui.tipLapMode.hidden = !reading.suggestLapMode;
+  ui.tip.hidden = reading.tip === null;
+  ui.tip.textContent = reading.tip ? t(language, reading.tip) : "";
   ui.marks.hidden = reading.marks.length === 0;
   ui.markRows.replaceChildren(
     ...reading.marks.map(({ start, end }, i) => {
@@ -269,7 +270,7 @@ async function loadFile(file: File): Promise<void> {
   if (!format) return failLoad("errorUnknownFormat");
   let reading: RaceReading;
   try {
-    reading = readRace(readActivity(format, buffer));
+    reading = readRace(readActivity(format, buffer), format);
   } catch (error) {
     if (error instanceof ParseError) return failLoad(PARSE_ERROR_TEXT[error.code], error.params);
     throw error;

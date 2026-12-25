@@ -24,6 +24,7 @@ export const es: Record<MessageKey, string> = {
     "No se ha encontrado en este archivo una carrera de 8 tramos corriendo y 8 estaciones. Puedes escribir los 16 tiempos a mano, como minutos:segundos.",
   reasonsTitle: "Qué faltaba o no cuadra",
   reasonNoLaps: "El reloj no guardó vueltas.",
+  reasonGpxNoLaps: "Un archivo GPX no guarda las vueltas, aunque pulsaras el botón.",
   reasonNoDistance: "El reloj no guardó la distancia.",
   reasonFewLaps: "Las vueltas del archivo no encajan con una carrera de 8 tramos corriendo y 8 estaciones.",
   reasonMissedPress: "Parece que falta una pulsación del botón.",
@@ -32,6 +33,7 @@ export const es: Record<MessageKey, string> = {
   checkFirst: "Revisa primero estos tiempos: {segments}.",
   tipLapMode:
     "La próxima vez, elige en el reloj un modo que guarde vueltas y distancia, como el de correr, y pulsa el botón de vuelta al entrar y al salir de cada estación.",
+  tipOtherFormat: "Si tu reloj o su aplicación pueden exportar la misma actividad en FIT o TCX, carga ese archivo: guarda las vueltas.",
   marksTitle: "Tramos entre pulsaciones en el archivo",
   marksNote: "Úsalos para rellenar o corregir los tiempos.",
   markNumber: "Tramo",

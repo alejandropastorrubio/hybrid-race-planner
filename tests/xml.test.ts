@@ -62,4 +62,17 @@ describe("parseXml", () => {
     expect(() => parseXml(source)).toThrow(XmlError);
     expect(() => parseXml(source)).toThrow(message);
   });
+
+  it.each([
+    ["<a>", true],
+    ["<a><b>text &am", true],
+    ["<a><b", true],
+    ["<a><!-- open", true],
+    ["<a><b></a>", false],
+    ["<a <b/></a>", false],
+    ["<a/>text", false],
+    ["", false],
+  ])("says whether %j was cut short: %s", (source, truncated) => {
+    expect(() => parseXml(source)).toThrow(expect.objectContaining({ name: "XmlError", truncated }));
+  });
 });

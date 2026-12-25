@@ -15,7 +15,11 @@ export interface XmlElement {
 
 /** Thrown when the text is not well-formed XML. */
 export class XmlError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** True when the text stops before the document does, as in a file cut short. */
+    readonly truncated = false,
+  ) {
     super(message);
     this.name = "XmlError";
   }
@@ -110,14 +114,15 @@ export function parseXml(source: string): XmlElement {
 
   const skipPast = (terminator: string, what: string): number => {
     const end = source.indexOf(terminator, position);
-    if (end === -1) throw new XmlError(`Unclosed ${what} starting at character ${position}.`);
+    if (end === -1) throw new XmlError(`Unclosed ${what} starting at character ${position}.`, true);
     return end + terminator.length;
   };
 
   while (position < source.length) {
     const lt = source.indexOf("<", position);
     if (lt === -1) {
-      appendText(decodeEntities(source.slice(position), position), position);
+      // Text left inside an open element means the file was cut short, which is reported below.
+      if (stack.length === 0) appendText(source.slice(position), position);
       break;
     }
     if (lt > position) appendText(decodeEntities(source.slice(position, lt), position), position);
@@ -175,7 +180,7 @@ export function parseXml(source: string): XmlElement {
   }
 
   const unclosed = stack[stack.length - 1];
-  if (unclosed) throw new XmlError(`The element <${unclosed.name}> is never closed.`);
+  if (unclosed) throw new XmlError(`The element <${unclosed.name}> is never closed.`, true);
   if (!root) throw new XmlError("The document has no root element.");
   return root;
 }
@@ -190,12 +195,12 @@ function findTagEnd(source: string, start: number): number {
     } else if (c === '"' || c === "'") {
       quote = c;
     } else if (c === "<") {
-      break;
+      throw new XmlError(`Unclosed tag starting at character ${start}.`);
     } else if (c === ">") {
       return i + 1;
     }
   }
-  throw new XmlError(`Unclosed tag starting at character ${start}.`);
+  throw new XmlError(`Unclosed tag starting at character ${start}.`, true);
 }
 
 /** The name without its namespace prefix: "ns3:TPX" becomes "TPX". */

@@ -78,6 +78,11 @@ describe("parseGpx", () => {
     expect(parseGpx(encode(SMALL_GPX)).points).toHaveLength(3);
   });
 
+  it("ignores points inside CDATA text", () => {
+    const text = SMALL_GPX.replace("Test race", '<![CDATA[<trkpt lat="0" lon="0"></trkpt>]]>');
+    expect(parseGpx(encode(text))).toEqual(parseGpx(encode(SMALL_GPX)));
+  });
+
   it("sorts points that are out of order", () => {
     const text = SMALL_GPX.replace("09:00:10Z", "08:59:50Z");
     const points = parseGpx(encode(text)).points;
@@ -118,6 +123,13 @@ describe("parseGpx", () => {
   it("still calls a truncated file incomplete when its end is filled with NUL bytes", () => {
     const text = SMALL_GPX.slice(0, SMALL_GPX.indexOf("</trkseg>")) + "\0".repeat(512);
     expect(() => parseGpx(encode(text))).toThrow(/incomplete/);
+  });
+
+  it("calls a file incomplete wherever it is cut", () => {
+    const whole = SMALL_GPX.trimEnd();
+    for (let cut = whole.indexOf("creator"); cut < whole.length; cut++) {
+      expect(() => parseGpx(encode(whole.slice(0, cut))), `cut at ${cut}`).toThrow(/incomplete/);
+    }
   });
 
   it("rejects text that is neither UTF-8 nor in the encoding it declares", () => {

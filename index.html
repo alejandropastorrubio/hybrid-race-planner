@@ -37,7 +37,30 @@
       <section id="splits" aria-labelledby="splits-title" hidden>
         <h2 id="splits-title" data-i18n="splitsTitle">Splits</h2>
         <p id="splits-method"></p>
-        <p id="splits-unsure" class="warning" data-i18n="splitsUnsure" hidden></p>
+        <div id="splits-doubts" class="warning" hidden>
+          <p id="splits-unsure" data-i18n="splitsUnsure"></p>
+          <div id="reasons">
+            <h3 data-i18n="reasonsTitle">What was missing or looks wrong</h3>
+            <ul id="reason-list"></ul>
+          </div>
+          <p id="check-first"></p>
+          <p id="tip-lap-mode" data-i18n="tipLapMode"></p>
+        </div>
+        <details id="marks" hidden>
+          <summary data-i18n="marksTitle">Pieces between button presses in the file</summary>
+          <p class="note" data-i18n="marksNote"></p>
+          <table>
+            <caption class="visually-hidden" data-i18n="marksTitle"></caption>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="markNumber">Piece</th>
+                <th scope="col" data-i18n="markStart">Starts at</th>
+                <th scope="col" data-i18n="markLength">Lasts</th>
+              </tr>
+            </thead>
+            <tbody id="mark-rows"></tbody>
+          </table>
+        </details>
         <p class="note" data-i18n="runNote"></p>
         <fieldset>
           <legend data-i18n="editSplits">Correct the splits</legend>

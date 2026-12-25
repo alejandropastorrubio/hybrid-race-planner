@@ -29,6 +29,8 @@ export interface Activity {
   points: Point[];
   /** Laps sorted by start time. Empty when the file has none. */
   laps: Lap[];
+  /** "sets" when the laps come from the sets of an interval mode. Absent for real laps. */
+  lapSource?: "sets";
 }
 
 export type SegmentKind = "run" | "station";

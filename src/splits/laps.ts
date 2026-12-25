@@ -36,6 +36,7 @@ export type LapWarning =
   | { code: "laps-after-race"; laps: number }
   | { code: "missed-lap-press"; segment: { kind: SegmentKind; index: number } }
   | { code: "extra-lap-press"; segment: { kind: SegmentKind; index: number } }
+  | { code: "impossible-time"; segment: { kind: SegmentKind; index: number } }
   | { code: "no-distance" };
 
 export interface LapSplits {

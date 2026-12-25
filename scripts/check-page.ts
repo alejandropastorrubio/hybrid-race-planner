@@ -142,14 +142,47 @@ async function startChrome(): Promise<{ stop: () => void; port: number }> {
 interface Case {
   file: string;
   expect: "card" | "errorUnknownFormat";
+  /** The file's text when it is not one of the committed fixtures. */
+  content?: string;
+  /** Type the 16 times instead of using the ones found. */
+  byHand?: boolean;
+  /** What the page must say the file lacked, in each language. */
+  says?: Record<"es" | "ca" | "en", string[]>;
 }
+
+/** Half an hour with the watch on: heart rate only, no laps pressed and no distance. */
+const NO_RACE = `<?xml version="1.0"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Other"><Id>2026-03-01T09:00:00Z</Id>
+<Lap StartTime="2026-03-01T09:00:00Z"><TotalTimeSeconds>1800</TotalTimeSeconds><Track>${Array.from({ length: 361 }, (_, i) => {
+  const time = new Date(Date.UTC(2026, 2, 1, 9) + i * 5000).toISOString();
+  return `<Trackpoint><Time>${time}</Time><HeartRateBpm><Value>${120 + (i % 30)}</Value></HeartRateBpm></Trackpoint>`;
+}).join("\n")}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+
+const NO_LAPS_NO_DISTANCE = {
+  es: ["El reloj no guardó vueltas.", "El reloj no guardó la distancia.", "elige en el reloj un modo que guarde vueltas"],
+  ca: ["El rellotge no va desar voltes.", "El rellotge no va desar la distància.", "tria al rellotge un mode que desi voltes"],
+  en: ["The watch recorded no laps.", "The watch recorded no distance.", "choose a mode on the watch that saves laps"],
+};
 
 const CASES: Case[] = [
   { file: "race-fast.laps.tcx", expect: "card" },
   { file: "race-steady.nolaps.tcx", expect: "card" },
   { file: "simulation.gpx", expect: "card" },
+  { file: "no-race.tcx", content: NO_RACE, expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
   { file: "race-fast.truth.json", expect: "errorUnknownFormat" },
 ];
+
+/** Sets a field as a user would, so the page sees the change. */
+const typeInto = (selector: string, value: string, event = "input") =>
+  `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("${event}", { bubbles: true })); })()`;
+
+const uploads = mkdtempSync(join(tmpdir(), "check-page-files-"));
+function pathOf(test: Case): string {
+  if (test.content === undefined) return join(fixtures, test.file);
+  const path = join(uploads, test.file);
+  writeFileSync(path, test.content);
+  return path;
+}
 
 async function checkCase(port: number, origin: string, test: Case): Promise<string[]> {
   const target = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json()) as {
@@ -171,19 +204,38 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
 
   const { root: documentRoot } = await page.send<{ root: { nodeId: number } }>("DOM.getDocument");
   const { nodeId } = await page.send<{ nodeId: number }>("DOM.querySelector", { nodeId: documentRoot.nodeId, selector: "#file" });
-  await page.send("DOM.setFileInputFiles", { nodeId, files: [join(fixtures, test.file)] });
+  await page.send("DOM.setFileInputFiles", { nodeId, files: [pathOf(test)] });
 
   if (test.expect === "card") {
     await page.waitFor("!document.getElementById('splits').hidden", "the splits");
     const rows = await page.evaluate<number>("document.querySelectorAll('#split-list input').length");
     if (rows !== 16) problems.push(`${rows} split rows instead of 16`);
+    for (const [language, texts] of Object.entries(test.says ?? {})) {
+      await page.evaluate(typeInto("#language", language, "change"));
+      const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
+      for (const text of texts) if (!shown.includes(text)) problems.push(`in ${language}, the page does not say "${text}"`);
+    }
+    if (test.byHand) {
+      const before = await page.evaluate<string[]>("[...document.querySelectorAll('#split-list input')].map((e) => e.value)");
+      // Without the times there is no card, only a message on the first empty one.
+      if (before.includes("")) {
+        await page.evaluate("document.getElementById('make').click()");
+        const focused = await page.evaluate<string>("document.activeElement.id");
+        if (focused !== `split-${before.indexOf("")}`) problems.push(`focus on ${focused} instead of the first empty time`);
+      }
+      for (let i = 0; i < 16; i++) await page.evaluate(typeInto(`#split-${i}`, i % 2 === 0 ? "4:50" : "4:10"));
+      const finish = await page.evaluate<string>("document.getElementById('finish').value");
+      if (finish !== "1:12:00") problems.push(`finish time ${finish} instead of 1:12:00`);
+      const target = await page.evaluate<string>("document.getElementById('target').value");
+      if (target !== "1:12:00") problems.push(`target ${target} instead of 1:12:00`);
+    }
     await page.evaluate("document.getElementById('make').click()");
     await page.waitFor(
       "!document.getElementById('card').hidden && document.getElementById('card-image').naturalWidth === 1080",
       "the card",
     );
     // Switching language redraws the card in the new language.
-    await page.evaluate("const s = document.getElementById('language'); s.value = 'ca'; s.dispatchEvent(new Event('change'))");
+    await page.evaluate(typeInto("#language", "ca", "change"));
     await page.waitFor(
       "!document.getElementById('card').hidden && document.getElementById('card-image').alt.startsWith('Targeta')",
       "the card in Catalan",
@@ -231,5 +283,6 @@ try {
 } finally {
   chrome.stop();
   server.close();
+  rmSync(uploads, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

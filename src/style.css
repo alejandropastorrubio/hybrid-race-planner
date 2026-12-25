@@ -200,6 +200,15 @@ table {
   font-variant-numeric: tabular-nums;
 }
 
+caption {
+  text-align: left;
+  font-weight: 600;
+}
+
+#targets {
+  margin-top: 0.75rem;
+}
+
 th,
 td {
   padding: 0.35rem 0.25rem;
@@ -210,6 +219,10 @@ td {
 th:first-child,
 td:first-child {
   text-align: left;
+}
+
+tbody th {
+  font-weight: 400;
 }
 
 .visually-hidden {

@@ -41,6 +41,8 @@ export const en = {
   assumptionStationWeight: "Weight of station {n}",
   makeCard: "Make the card",
   saveCard: "Save the image",
+  targetsTitle: "Target for each run and station",
+  targetNumber: "Number",
   runsColumn: "Runs + transition",
   stationsColumn: "Stations",
   strongest: "Strongest segment",

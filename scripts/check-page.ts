@@ -229,6 +229,13 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
       const target = await page.evaluate<string>("document.getElementById('target').value");
       if (target !== "1:12:00") problems.push(`target ${target} instead of 1:12:00`);
     }
+    // The targets on the page add up to the target time, and follow it.
+    for (const [typed, seconds] of [["1:10:07", 4207], ["1:15:00", 4500]] as const) {
+      await page.evaluate(typeInto("#target", typed));
+      const targets = await page.evaluate<string[]>("[...document.querySelectorAll('#target-rows td')].map((e) => e.textContent)");
+      const sum = targets.reduce((total, text) => total + Number(text.split(":")[0]) * 60 + Number(text.split(":")[1]), 0);
+      if (targets.length !== 16 || sum !== seconds) problems.push(`${targets.length} targets that add up to ${sum} s instead of ${seconds} s`);
+    }
     await page.evaluate("document.getElementById('make').click()");
     await page.waitFor(
       "!document.getElementById('card').hidden && document.getElementById('card-image').naturalWidth === 1080",

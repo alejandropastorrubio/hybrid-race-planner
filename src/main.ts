@@ -47,6 +47,8 @@ const ui = {
   runShare: element<HTMLInputElement>("run-share"),
   runFade: element<HTMLInputElement>("run-fade"),
   weightList: element<HTMLOListElement>("weight-list"),
+  targets: element("targets"),
+  targetRows: element("target-rows"),
   planError: element("plan-error"),
   make: element<HTMLButtonElement>("make"),
   card: element("card"),
@@ -217,7 +219,43 @@ function updateFinish(): void {
   const finish = invalid.length === 0 ? seconds.reduce<number>((a, b) => a + (b ?? 0), 0) : null;
   ui.finish.value = finish === null ? "\u2013" : formatDuration(finish);
   if (finish !== null && !state.targetTouched) ui.target.value = formatDuration(suggestedTarget(finish));
+  updatePlan();
+}
+
+// The plan
+
+function readPlan(): ReturnType<typeof planFromInputs> {
+  return planFromInputs({
+    target: ui.target.value,
+    runSharePercent: ui.runShare.valueAsNumber,
+    runFadePercent: ui.runFade.valueAsNumber,
+    stationWeights: [...ui.weightList.querySelectorAll<HTMLInputElement>("input")].map((input) => input.valueAsNumber),
+  });
+}
+
+/** Shows the 16 targets for the plan as it is typed, and drops a card made from an older plan. */
+function updatePlan(): void {
   hideCard();
+  const result = readPlan();
+  // Half-typed values are not an error yet: the message comes with the button.
+  ui.targets.hidden = "error" in result;
+  if ("error" in result) return;
+  const targets = result.plan.targets;
+  ui.targetRows.replaceChildren(
+    ...Array.from({ length: SEGMENTS_PER_KIND }, (_, i) => {
+      const line = document.createElement("tr");
+      const number = document.createElement("th");
+      number.scope = "row";
+      number.textContent = String(i + 1);
+      line.append(number);
+      for (const target of targets.slice(2 * i, 2 * i + 2)) {
+        const cell = document.createElement("td");
+        cell.textContent = formatDuration(target.seconds);
+        line.append(cell);
+      }
+      return line;
+    }),
+  );
 }
 
 // Loading
@@ -272,12 +310,7 @@ function makeCard(): void {
   }
   showError(ui.splitsError, null);
 
-  const result = planFromInputs({
-    target: ui.target.value,
-    runSharePercent: ui.runShare.valueAsNumber,
-    runFadePercent: ui.runFade.valueAsNumber,
-    stationWeights: [...ui.weightList.querySelectorAll<HTMLInputElement>("input")].map((input) => input.valueAsNumber),
-  });
+  const result = readPlan();
   if ("error" in result) {
     showError(ui.planError, result.error);
     (result.error === "errorTarget" ? ui.target : ui.runShare).focus();
@@ -320,8 +353,8 @@ ui.make.addEventListener("click", makeCard);
 ui.target.addEventListener("input", () => {
   state.targetTouched = true;
 });
-for (const input of [ui.target, ui.runShare, ui.runFade]) input.addEventListener("input", hideCard);
-ui.weightList.addEventListener("input", hideCard);
+for (const input of [ui.target, ui.runShare, ui.runFade]) input.addEventListener("input", updatePlan);
+ui.weightList.addEventListener("input", updatePlan);
 
 buildWeightRows();
 applyTexts();

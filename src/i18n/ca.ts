@@ -43,6 +43,8 @@ export const ca: Record<MessageKey, string> = {
   assumptionStationWeight: "Pes de l'estació {n}",
   makeCard: "Crea la targeta",
   saveCard: "Desa la imatge",
+  targetsTitle: "Objectiu de cada carrera i estació",
+  targetNumber: "Número",
   runsColumn: "Carreres + transició",
   stationsColumn: "Estacions",
   strongest: "Millor segment",

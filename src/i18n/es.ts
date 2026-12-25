@@ -43,6 +43,8 @@ export const es: Record<MessageKey, string> = {
   assumptionStationWeight: "Peso de la estación {n}",
   makeCard: "Crea la tarjeta",
   saveCard: "Guarda la imagen",
+  targetsTitle: "Objetivo de cada carrera y estación",
+  targetNumber: "Número",
   runsColumn: "Carreras + transición",
   stationsColumn: "Estaciones",
   strongest: "Mejor segmento",

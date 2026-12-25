@@ -112,14 +112,6 @@ describe("splitsFromLaps edge cases", () => {
     expect(splitsFromLaps({ points: [], laps: [{ start: 0, end: 3600 }] })).toBeNull();
   });
 
-  it("maps 16 laps in order when the file has no distance", () => {
-    const laps = Array.from({ length: 16 }, (_, i) => ({ start: i * 100, end: (i + 1) * 100 }));
-    const result = splitsFromLaps({ points: [{ time: 0 }, { time: 1600 }], laps })!;
-    expect(result.segments.map((s) => s.start)).toEqual(laps.map((l) => l.start));
-    expect(result.warnings).toEqual([{ code: "no-distance" }]);
-    expect(result.confident).toBe(false);
-  });
-
   it("ignores laps of zero length", () => {
     const sim = simulate(SCENARIOS[0]!, scenarioSeed(DEFAULT_SEED, 0));
     const activity = toActivity(sim);
@@ -143,9 +135,9 @@ describe("splitsFromLaps edge cases", () => {
 describe("measured error on simulated files with laps", () => {
   const SEEDS = 50;
   // allowedWrong is the measured count, kept as a guard against regressions.
-  // The known failures: an extra press during the last station looks like a
-  // lap after the race (the station adds no distance), and an extra press
-  // inside a lap that already hides a missed press leaves a misplaced boundary.
+  // The known failure: an extra press during the last station looks like a
+  // lap after the race (the station adds no distance). More cases, also
+  // without distance, are in splits-laps-presses.test.ts.
   const variants: Array<{
     name: string;
     allowedWrong: number;
@@ -169,7 +161,7 @@ describe("measured error on simulated files with laps", () => {
     },
     {
       name: "2 missed presses",
-      allowedWrong: 1,
+      allowedWrong: 0,
       make: (scenario, seed) => {
         const sim = simulate({ ...scenario, missedPressAfter: randomMissedPresses(mulberry32(seed + 2), 2) }, seed);
         return { sim, activity: toActivity(sim) };
@@ -177,7 +169,7 @@ describe("measured error on simulated files with laps", () => {
     },
     {
       name: "1 extra press",
-      allowedWrong: 19,
+      allowedWrong: 14,
       make: (scenario, seed) => {
         const sim = simulate(scenario, seed);
         return { sim, activity: withExtraPress(toActivity(sim), mulberry32(seed + 3)) };
@@ -228,6 +220,7 @@ describe("measured error on simulated files with laps", () => {
         `| ${variant.name} | ${files} | ${wrong} | ${wrongButConfident} | ${confident} | ${f(mean(lap))} | ${f(max(lap))} | ${estimated.length} | ${f(mean(estimated))} | ${f(quantile(estimated, 0.95))} | ${f(max(estimated))} |`,
       );
       expect(wrong).toBeLessThanOrEqual(variant.allowedWrong);
+      expect(wrongButConfident).toBe(0);
     });
   }
 

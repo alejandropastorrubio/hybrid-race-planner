@@ -227,15 +227,20 @@ export function drawCard(ctx: CardCanvas, model: CardModel, language: Language):
   });
 
   // The 16 splits: runs on the left, stations on the right. Each row shows
-  // the segment, its time and its difference from the plan.
+  // the segment, its time and its difference from the plan. The heading of the
+  // runs says that they hold the walk through the transition area, so nobody
+  // reads them as 1 km times.
   const tableTop = 680;
   text(ctx, t(language, "differenceFromPlan"), MARGIN, tableTop, { size: 36, colour: CARD_COLOURS.muted, maxWidth: full });
   ctx.fillStyle = CARD_COLOURS.rule;
   ctx.fillRect(MARGIN, tableTop + 20, full, 3);
-  const rowHeight = 76;
+  const headingY = tableTop + 72;
+  text(ctx, t(language, "runsColumn"), MARGIN, headingY, { size: 36, weight: 600, colour: CARD_COLOURS.muted, maxWidth: COLUMN });
+  text(ctx, t(language, "stationsColumn"), MARGIN + COLUMN + GAP, headingY, { size: 36, weight: 600, colour: CARD_COLOURS.muted, maxWidth: COLUMN });
+  const rowHeight = 68;
   for (const row of model.rows) {
     const x = MARGIN + (row.kind === "run" ? 0 : COLUMN + GAP);
-    const y = tableTop + 85 + (row.index - 1) * rowHeight;
+    const y = headingY + row.index * rowHeight;
     text(ctx, segmentLabel(language, row), x, y, { size: 40, colour: CARD_COLOURS.ink, maxWidth: 225 });
     text(ctx, formatDuration(row.actualSeconds), x + 350, y, {
       size: 40,

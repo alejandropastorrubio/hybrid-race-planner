@@ -38,6 +38,7 @@
         <h2 id="splits-title" data-i18n="splitsTitle">Splits</h2>
         <p id="splits-method"></p>
         <p id="splits-unsure" class="warning" data-i18n="splitsUnsure" hidden></p>
+        <p class="note" data-i18n="runNote"></p>
         <fieldset>
           <legend data-i18n="editSplits">Correct the splits</legend>
           <ol id="split-list" class="rows"></ol>
@@ -48,12 +49,13 @@
 
       <section id="plan" aria-labelledby="plan-title" hidden>
         <h2 id="plan-title" data-i18n="planTitle">Pacing plan</h2>
+        <p class="note" data-i18n="planNote"></p>
         <p class="field">
           <label for="target" data-i18n="targetTime">Target time</label>
           <input id="target" type="text" inputmode="decimal" autocomplete="off" placeholder="1:25:00" aria-describedby="plan-error" />
         </p>
         <p class="field">
-          <label for="run-share" data-i18n="assumptionRunShare">Share of the time spent running</label>
+          <label for="run-share" data-i18n="assumptionRunShare">Share of the time for the runs, transition included</label>
           <span class="unit"><input id="run-share" type="number" min="1" max="99" step="1" value="50" aria-describedby="plan-error" /> %</span>
         </p>
         <p class="field">

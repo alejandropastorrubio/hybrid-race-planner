@@ -4,8 +4,10 @@
 //
 // 1. Split the finish time between running and stations. `runShare` is the part
 //    of the whole race spent on the 8 runs. The rest goes to the 8 stations.
-//    Moving between a run and a station counts as part of the segment it
-//    belongs to, so the 16 segments always cover the whole race.
+//    A run goes from leaving one station to entering the next, because that is
+//    when athletes press the button. So it holds the walk through the
+//    transition area as well, and its target is longer than the time for the
+//    1 km alone. The 16 segments always cover the whole race.
 // 2. Share the running time between the 8 runs. With `runFade` at 0 every run
 //    gets the same time. With `runFade` at 0.02, each run is planned 2% slower
 //    than the one before, because most people slow down as the race goes on.
@@ -22,7 +24,7 @@
 import { SEGMENTS_PER_KIND, raceOrder, type Plan, type SegmentTarget } from "./types";
 
 export interface PlanAssumptions {
-  /** Part of the finish time spent on the 8 runs, between 0 and 1 (exclusive). */
+  /** Part of the finish time spent on the 8 runs and the walks through the transition area, between 0 and 1 (exclusive). */
   runShare: number;
   /** How much slower each run is than the one before: 0.02 means 2%. Above -1. */
   runFade: number;

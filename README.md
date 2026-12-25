@@ -21,7 +21,7 @@ After a hybrid race, your watch gives you one long recording. What you want to k
 
 If it cannot find the race, it says what the watch did not record and lets you type the 16 times.
 
-A run here goes from leaving one station to entering the next. It includes the walk through the transition area, the space between the running track and the stations, so it is longer than your time for 1 km.
+A run here goes from the start line, or from leaving a station, to entering the next station. It includes the walk through the transition area, the space between the running track and the stations, so it is longer than your time for 1 km.
 
 It works in Spanish, Catalan and English. **Your file never leaves your device**: everything runs in the browser, with no server and no account.
 
@@ -29,7 +29,7 @@ It works in Spanish, Catalan and English. **Your file never leaves your device**
 
 It is a first working version.
 
-- **On invented races:** without laps, it finds the splits with an average error of 3 to 4 seconds. With laps, it copes with a missed press, but one extra press still confuses it in 14 of 150 races. If the watch recorded no distance either, one missed and one extra press in the same race confuse it in 30 of 150. In all those cases it says that it is not sure. See [the measurements](docs/accuracy.md).
+- **On invented races:** without laps, it finds the splits with an average error of 3 to 4 seconds. With laps, it copes with a missed press, but one extra press still confuses it in 14 of 150 races. If the watch saved the presses but no distance, one missed and one extra press in the same race confuse it in 30 of 150. In all those cases it says that it is not sure. See [the measurements](docs/accuracy.md).
 - **On real files:** one has been tried so far, with an earlier version. The watch had recorded it in its interval (HIIT) mode, which saves no laps and no distance, and the page found nothing. It can now read the button presses of that mode, but this has only been tested on invented files.
 - **On a phone:** checked at phone size in Chrome, with the keyboard alone and with an automatic accessibility check. Not yet tried on a real phone, in Safari or Firefox, or with a real screen reader.
 

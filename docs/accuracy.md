@@ -52,4 +52,4 @@ How likely a missed or an extra press is, and how much the runs of one athlete d
 
 ## Test data
 
-There is no external data. Every test file is synthetic and written by `npm run fixtures` (`scripts/make-race-files.ts`); the same seed gives the same bytes. Station movement distances in that script are assumptions, not taken from a rulebook.
+There is no external data. Every test file is synthetic and written by `npm run fixtures` (`scripts/make-race-files.ts` and `scripts/make-hiit-file.ts`); the same seed gives the same bytes. Station movement distances in that script are assumptions, not taken from a rulebook.

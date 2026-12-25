@@ -9,6 +9,7 @@
 // or truncated files with a clear message.
 
 import { ParseError, type Activity, type Point } from "../types";
+import { XmlError, readXmlText } from "./xml";
 
 /** Mean radius of the Earth in metres (IUGG). */
 export const EARTH_RADIUS_M = 6_371_008.8;
@@ -48,9 +49,12 @@ function attribute(attributes: string, name: string): string | undefined {
 
 function decode(file: ArrayBuffer): string {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(file);
-  } catch {
-    throw new ParseError("This file is not a GPX file: it is not readable text.");
+    return readXmlText(file);
+  } catch (error) {
+    if (error instanceof XmlError) {
+      throw new ParseError("This file is not a GPX file: it is not readable text.");
+    }
+    throw error;
   }
 }
 

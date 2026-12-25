@@ -96,6 +96,40 @@ describe("parseGpx", () => {
     ]);
   });
 
+  it.each(["ISO-8859-1", "windows-1252"])("reads a file declared %s", (encoding) => {
+    const text = SMALL_GPX.replace("UTF-8", encoding).replace("Test race", "Cursa de Sant Andreu, 1a edici\u00F3");
+    // For the letters used here, the code point is the byte in both encodings.
+    const bytes = Uint8Array.from(text, (character) => character.charCodeAt(0));
+    expect(parseGpx(bytes.buffer)).toEqual(parseGpx(encode(SMALL_GPX)));
+  });
+
+  it("reads a file that declares UTF-16 but is saved as UTF-8", () => {
+    expect(parseGpx(encode(SMALL_GPX.replace("UTF-8", "utf-16")))).toEqual(parseGpx(encode(SMALL_GPX)));
+  });
+
+  it.each([
+    ["one NUL byte", "\0"],
+    ["a block of NUL bytes", "\0".repeat(512)],
+    ["NUL bytes and a line break", "\0\0\r\n"],
+  ])("ignores %s after the closing tag", (_name, padding) => {
+    expect(parseGpx(encode(SMALL_GPX + padding))).toEqual(parseGpx(encode(SMALL_GPX)));
+  });
+
+  it("still calls a truncated file incomplete when its end is filled with NUL bytes", () => {
+    const text = SMALL_GPX.slice(0, SMALL_GPX.indexOf("</trkseg>")) + "\0".repeat(512);
+    expect(() => parseGpx(encode(text))).toThrow(/incomplete/);
+  });
+
+  it("rejects text that is neither UTF-8 nor in the encoding it declares", () => {
+    const latin1 = (encoding: string) =>
+      Uint8Array.from(
+        SMALL_GPX.replace("UTF-8", encoding).replace("Test race", "edici\u00F3"),
+        (character) => character.charCodeAt(0),
+      ).buffer;
+    expect(() => parseGpx(latin1("UTF-8"))).toThrow(/not readable text/);
+    expect(() => parseGpx(latin1("no-such-encoding"))).toThrow(/not readable text/);
+  });
+
   const broken: Array<[string, string, RegExp]> = [
     ["an empty file", "", /not a GPX file/],
     ["a TCX file", "<TrainingCenterDatabase></TrainingCenterDatabase>", /not a GPX file/],

@@ -21,6 +21,33 @@ export class XmlError extends Error {
   }
 }
 
+/**
+ * The text of an XML file. UTF-8 is tried first: text in another encoding is
+ * almost never valid UTF-8 by accident, and some tools declare an encoding
+ * they do not use. If that fails, the encoding declared in the first line is
+ * used. NUL bytes and blanks after the end are padding and are dropped.
+ * Throws XmlError when neither encoding fits.
+ */
+export function readXmlText(file: ArrayBuffer): string {
+  let bytes = new Uint8Array(file);
+  let end = bytes.length;
+  while (end > 0 && (bytes[end - 1] as number) <= 0x20) end--;
+  bytes = bytes.subarray(0, end);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    // Not UTF-8. The declaration itself is plain ASCII, so Latin-1 reads it.
+    const head = new TextDecoder("latin1").decode(bytes.subarray(0, 256));
+    const declared = /^\s*<\?xml\b[^>]*?\bencoding\s*=\s*["']([^"']+)["']/.exec(head)?.[1];
+    try {
+      if (declared) return new TextDecoder(declared, { fatal: true }).decode(bytes);
+    } catch {
+      // Unknown encoding, or not this one either.
+    }
+    throw new XmlError("The file is not readable text.");
+  }
+}
+
 const NAMED_ENTITIES: Record<string, string> = {
   lt: "<",
   gt: ">",

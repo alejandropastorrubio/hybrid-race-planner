@@ -11,7 +11,7 @@
 // - A sample field that is not a number is left out; the sample is kept.
 
 import { ParseError, type Activity, type Lap, type Point } from "../types";
-import { XmlError, childNamed, childrenNamed, localName, parseXml, textAt, type XmlElement } from "./xml";
+import { XmlError, childNamed, childrenNamed, localName, parseXml, readXmlText, textAt, type XmlElement } from "./xml";
 
 function readNumber(text: string | undefined): number | undefined {
   if (text === undefined || text === "") return undefined;
@@ -77,9 +77,10 @@ function readLap(lap: XmlElement): RawLap {
 export function parseTcx(file: ArrayBuffer): Activity {
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(file);
-  } catch {
-    throw new ParseError("This file is not a TCX file: it is not text.");
+    text = readXmlText(file);
+  } catch (error) {
+    if (error instanceof XmlError) throw new ParseError("This file is not a TCX file: it is not text.");
+    throw error;
   }
   if (text.trim() === "") throw new ParseError("This file is empty.");
 

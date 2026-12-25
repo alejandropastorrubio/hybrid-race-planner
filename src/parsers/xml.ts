@@ -2,7 +2,7 @@
 // Browsers have DOMParser, but tests run in Node, which does not. This reader
 // covers what watch exports use: elements, attributes, text, CDATA, comments,
 // processing instructions and the five named entities plus numeric ones.
-// It does not read DTDs or expand custom entities.
+// It does not read DTDs. Entities it does not know stay in the text as written.
 
 /** One element. Names keep their namespace prefix; use `localName` to compare. */
 export interface XmlElement {
@@ -15,9 +15,40 @@ export interface XmlElement {
 
 /** Thrown when the text is not well-formed XML. */
 export class XmlError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** True when the text stops before the document does, as in a file cut short. */
+    readonly truncated = false,
+  ) {
     super(message);
     this.name = "XmlError";
+  }
+}
+
+/**
+ * The text of an XML file. UTF-8 is tried first: text in another encoding is
+ * almost never valid UTF-8 by accident, and some tools declare an encoding
+ * they do not use. If that fails, the encoding declared in the first line is
+ * used. NUL bytes and blanks after the end are padding and are dropped.
+ * Throws XmlError when neither encoding fits.
+ */
+export function readXmlText(file: ArrayBuffer): string {
+  let bytes = new Uint8Array(file);
+  let end = bytes.length;
+  while (end > 0 && (bytes[end - 1] as number) <= 0x20) end--;
+  bytes = bytes.subarray(0, end);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    // Not UTF-8. The declaration itself is plain ASCII, so Latin-1 reads it.
+    const head = new TextDecoder("latin1").decode(bytes.subarray(0, 256));
+    const declared = /^\s*<\?xml\b[^>]*?\bencoding\s*=\s*["']([^"']+)["']/.exec(head)?.[1];
+    try {
+      if (declared) return new TextDecoder(declared, { fatal: true }).decode(bytes);
+    } catch {
+      // Unknown encoding, or not this one either.
+    }
+    throw new XmlError("The file is not readable text.");
   }
 }
 
@@ -29,21 +60,20 @@ const NAMED_ENTITIES: Record<string, string> = {
   apos: "'",
 };
 
-function decodeEntities(raw: string, offset: number): string {
-  if (!raw.includes("&")) return raw;
-  return raw.replace(/&([^;&\s]*);?/g, (match, body: string) => {
-    if (!match.endsWith(";")) {
-      throw new XmlError(`Unfinished entity near character ${offset}.`);
-    }
-    const named = NAMED_ENTITIES[body];
-    if (named !== undefined) return named;
-    const numeric = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(body);
-    if (numeric) {
-      const code = numeric[1] !== undefined ? parseInt(numeric[1], 16) : parseInt(numeric[2] ?? "", 10);
-      if (code > 0 && code <= 0x10ffff) return String.fromCodePoint(code);
-    }
-    throw new XmlError(`Unknown entity "&${body};" near character ${offset}.`);
-  });
+/**
+ * Replaces the entities this reader knows. Anything else that starts with "&"
+ * stays as it is: some tools write names such as "Run & lift" without escaping
+ * them, and that is no reason to refuse the whole race.
+ */
+function decodeEntities(raw: string): string {
+  return raw.replace(
+    /&(?:(lt|gt|amp|quot|apos)|#x([0-9a-fA-F]+)|#([0-9]+));/g,
+    (match, name?: string, hex?: string, decimal?: string) => {
+      if (name !== undefined) return NAMED_ENTITIES[name] ?? match;
+      const code = hex !== undefined ? parseInt(hex, 16) : parseInt(decimal ?? "", 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    },
+  );
 }
 
 const NAME = /^[A-Za-z_][\w.:-]*/;
@@ -60,7 +90,7 @@ function parseAttributes(source: string, offset: number): Record<string, string>
     if (!match) throw new XmlError(`Malformed attribute near character ${offset + position}.`);
     const name = match[1] ?? "";
     if (Object.hasOwn(attributes, name)) throw new XmlError(`Repeated attribute "${name}" near character ${offset}.`);
-    attributes[name] = decodeEntities(match[2] ?? match[3] ?? "", offset + position);
+    attributes[name] = decodeEntities(match[2] ?? match[3] ?? "");
     position = ATTRIBUTE.lastIndex;
   }
   return attributes;
@@ -83,17 +113,18 @@ export function parseXml(source: string): XmlElement {
 
   const skipPast = (terminator: string, what: string): number => {
     const end = source.indexOf(terminator, position);
-    if (end === -1) throw new XmlError(`Unclosed ${what} starting at character ${position}.`);
+    if (end === -1) throw new XmlError(`Unclosed ${what} starting at character ${position}.`, true);
     return end + terminator.length;
   };
 
   while (position < source.length) {
     const lt = source.indexOf("<", position);
     if (lt === -1) {
-      appendText(decodeEntities(source.slice(position), position), position);
+      // Text left inside an open element means the file was cut short, which is reported below.
+      if (stack.length === 0) appendText(source.slice(position), position);
       break;
     }
-    if (lt > position) appendText(decodeEntities(source.slice(position, lt), position), position);
+    if (lt > position) appendText(decodeEntities(source.slice(position, lt)), position);
     position = lt;
 
     if (source.startsWith("<!--", position)) {
@@ -148,7 +179,7 @@ export function parseXml(source: string): XmlElement {
   }
 
   const unclosed = stack[stack.length - 1];
-  if (unclosed) throw new XmlError(`The element <${unclosed.name}> is never closed.`);
+  if (unclosed) throw new XmlError(`The element <${unclosed.name}> is never closed.`, true);
   if (!root) throw new XmlError("The document has no root element.");
   return root;
 }
@@ -163,12 +194,12 @@ function findTagEnd(source: string, start: number): number {
     } else if (c === '"' || c === "'") {
       quote = c;
     } else if (c === "<") {
-      break;
+      throw new XmlError(`Unclosed tag starting at character ${start}.`);
     } else if (c === ">") {
       return i + 1;
     }
   }
-  throw new XmlError(`Unclosed tag starting at character ${start}.`);
+  throw new XmlError(`Unclosed tag starting at character ${start}.`, true);
 }
 
 /** The name without its namespace prefix: "ns3:TPX" becomes "TPX". */

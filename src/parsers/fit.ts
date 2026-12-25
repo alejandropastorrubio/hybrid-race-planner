@@ -1,12 +1,16 @@
 // FIT parser. FIT is the binary format most watches record in. This is a
-// minimal decoder of our own: it reads only what an Activity needs (record
-// and lap messages) and skips everything else by size, so it needs no
-// dependency and no copy of the full FIT profile.
+// minimal decoder of our own: it reads only what an Activity needs (record,
+// lap, set and split messages) and skips everything else by size, so it needs
+// no dependency and no copy of the full FIT profile.
 //
 // The file layout follows the FIT protocol published by Garmin in the FIT SDK:
 // a 12- or 14-byte header, then records, then a 2-byte CRC. Each record is a
 // definition message (field numbers, sizes and types for one local message
 // type) or a data message laid out by the last definition for its local type.
+//
+// Button presses are normally laps. A watch in its HIIT mode writes no laps:
+// the presses are the starts and ends of its sets and splits instead. When a
+// file has no usable laps, those become the laps (see lapsFromMarks).
 
 import { ParseError, type Activity, type Lap, type Point } from "../types";
 
@@ -17,6 +21,8 @@ export const FIT_EPOCH_OFFSET_S = 631_065_600;
 const MESG_FILE_ID = 0;
 const MESG_LAP = 19;
 const MESG_RECORD = 20;
+const MESG_SET = 225;
+const MESG_SPLIT = 312;
 
 // Field numbers.
 const FIELD_TIMESTAMP = 253;
@@ -28,6 +34,28 @@ const RECORD_HEART_RATE = 3;
 const RECORD_DISTANCE = 5;
 const LAP_START_TIME = 2;
 const LAP_TOTAL_ELAPSED_TIME = 7;
+const SET_DURATION = 0;
+const SET_START_TIME = 6;
+/** A set keeps its timestamp in field 254, not in 253 like other messages. */
+const SET_TIMESTAMP = 254;
+const SPLIT_TYPE = 0;
+const SPLIT_TOTAL_ELAPSED_TIME = 1;
+const SPLIT_START_TIME = 9;
+const SPLIT_END_TIME = 27;
+
+/**
+ * Split types that follow a button press or a workout step: the intervals (3
+ * to 8), run and rest (12, 13) and workout round (14). The watch writes others
+ * by itself, such as run/walk detection (17, 18, 22), and those mark nothing.
+ */
+const PRESSED_SPLIT_TYPES = new Set([3, 4, 5, 6, 7, 8, 12, 13, 14]);
+
+/**
+ * Marks closer together than this are one press. In HIIT mode a press often
+ * leaves a rest of a few seconds before the next set starts. No run or station
+ * is this short.
+ */
+export const SHORT_PIECE_SECONDS = 10;
 
 const SEMICIRCLES_TO_DEGREES = 180 / 2 ** 31;
 
@@ -137,27 +165,34 @@ interface RawRecord {
   distance?: number;
 }
 
+/** A lap, set or split as the file has it, in FIT seconds. */
 interface RawLap {
   start?: number;
   end?: number;
   elapsed?: number;
 }
 
+/** Everything decoded from the file, before it becomes an Activity. */
+interface Decoded {
+  records: RawRecord[];
+  laps: RawLap[];
+  /** Sets and pressed splits: the marks of a file without laps. */
+  marks: RawLap[];
+  fileType?: number;
+}
+
 /** Reads a FIT activity file into an Activity. Throws a ParseError when it cannot. */
 export function parseFit(file: ArrayBuffer): Activity {
   const bytes = new Uint8Array(file);
   const view = new DataView(file);
-  const records: RawRecord[] = [];
-  const rawLaps: RawLap[] = [];
-  let fileType: number | undefined;
+  const decoded: Decoded = { records: [], laps: [], marks: [] };
 
   let fileStart = 0;
   // A FIT file may hold several FIT files one after another (chained).
   do {
-    fileStart = decodeOne(bytes, view, fileStart, records, rawLaps, (type) => {
-      fileType ??= type;
-    });
+    fileStart = decodeOne(bytes, view, fileStart, decoded);
   } while (fileStart < bytes.length);
+  const { records, fileType } = decoded;
 
   if (fileType !== undefined && fileType !== FILE_TYPE_ACTIVITY) {
     throw new ParseError("This FIT file is not a recorded activity. It may be a course, a workout or settings.");
@@ -167,14 +202,16 @@ export function parseFit(file: ArrayBuffer): Activity {
   }
 
   records.sort((a, b) => a.timestamp - b.timestamp);
-  const lapList = rawLaps
-    .map((lap) => {
-      const end = lap.end ?? (lap.start !== undefined && lap.elapsed !== undefined ? lap.start + lap.elapsed : undefined);
-      const start = lap.start ?? (end !== undefined && lap.elapsed !== undefined ? end - lap.elapsed : undefined);
-      return start !== undefined && end !== undefined && end >= start ? { start, end } : undefined;
-    })
-    .filter((lap): lap is { start: number; end: number } => lap !== undefined)
-    .sort((a, b) => a.start - b.start);
+  let lapList = intervals(decoded.laps);
+  let lapSource: Activity["lapSource"];
+  // One lap over the whole activity is what a watch writes when nobody pressed.
+  if (lapList.filter((lap) => lap.end > lap.start).length < 2) {
+    const marked = lapsFromMarks(intervals(decoded.marks), records[0]!.timestamp, records.at(-1)!.timestamp);
+    if (marked.length >= 2) {
+      lapList = marked;
+      lapSource = "sets";
+    }
+  }
 
   // The activity starts at the first sample or the first lap, whichever is earlier.
   const origin = Math.min(records[0]!.timestamp, lapList[0]?.start ?? Infinity);
@@ -190,18 +227,42 @@ export function parseFit(file: ArrayBuffer): Activity {
     return point;
   });
   const laps: Lap[] = lapList.map((lap) => ({ start: lap.start - origin, end: lap.end - origin }));
-  return { points, laps };
+  return lapSource ? { points, laps, lapSource } : { points, laps };
+}
+
+/** The laps, sets or splits whose start and end are known, sorted by start. */
+function intervals(raw: RawLap[]): Lap[] {
+  return raw
+    .map((lap) => {
+      const end = lap.end ?? (lap.start !== undefined && lap.elapsed !== undefined ? lap.start + lap.elapsed : undefined);
+      const start = lap.start ?? (end !== undefined && lap.elapsed !== undefined ? end - lap.elapsed : undefined);
+      return start !== undefined && end !== undefined && end >= start ? { start, end } : undefined;
+    })
+    .filter((lap): lap is Lap => lap !== undefined)
+    .sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Laps from sets and splits. Every start and end between the first and the
+ * last sample is a mark, and each lap goes from one mark to the next. A mark
+ * within a few seconds of the one before is the same press, and the first one
+ * counts: the athlete presses on arriving, and the watch adds a short rest.
+ */
+function lapsFromMarks(marked: Lap[], first: number, last: number): Lap[] {
+  const times = marked
+    .filter(({ start, end }) => end > first && start < last)
+    .flatMap(({ start, end }) => [Math.max(start, first), Math.min(end, last)])
+    .sort((a, b) => a - b);
+  const presses: number[] = [];
+  for (const time of times) {
+    const previous = presses.at(-1);
+    if (previous === undefined || time - previous >= SHORT_PIECE_SECONDS) presses.push(time);
+  }
+  return presses.slice(1).map((end, i) => ({ start: presses[i]!, end }));
 }
 
 /** Decodes the FIT file that starts at `start`. Returns the offset just after it. */
-function decodeOne(
-  bytes: Uint8Array,
-  view: DataView,
-  start: number,
-  records: RawRecord[],
-  laps: RawLap[],
-  onFileType: (type: number) => void,
-): number {
+function decodeOne(bytes: Uint8Array, view: DataView, start: number, decoded: Decoded): number {
   const damaged = (what: string) => new ParseError(`This FIT file is damaged: ${what}.`);
 
   if (bytes.length - start < 12) {
@@ -291,14 +352,16 @@ function decodeOne(
     let timestamp = values.get(FIELD_TIMESTAMP);
     if (compressedOffset !== undefined) {
       if (lastTimestamp === undefined) throw damaged("a compressed time comes before any full time");
-      timestamp = (lastTimestamp & ~0x1f) + compressedOffset;
-      if (compressedOffset < (lastTimestamp & 0x1f)) timestamp += 0x20;
+      // No bitwise maths here: it is signed and 32-bit, and breaks from 2058 on.
+      const last5Bits = lastTimestamp % 32;
+      timestamp = lastTimestamp - last5Bits + compressedOffset;
+      if (compressedOffset < last5Bits) timestamp += 32;
     }
     if (timestamp !== undefined) lastTimestamp = timestamp;
 
     if (definition.global === MESG_FILE_ID) {
       const type = values.get(FILE_ID_TYPE);
-      if (type !== undefined) onFileType(type);
+      if (type !== undefined) decoded.fileType ??= type;
     } else if (definition.global === MESG_RECORD && timestamp !== undefined) {
       const record: RawRecord = { timestamp };
       const lat = values.get(RECORD_LAT);
@@ -311,7 +374,7 @@ function decodeOne(
       if (heartRate !== undefined && heartRate > 0) record.heartRate = heartRate;
       const distance = values.get(RECORD_DISTANCE);
       if (distance !== undefined) record.distance = distance / 100;
-      records.push(record);
+      decoded.records.push(record);
     } else if (definition.global === MESG_LAP) {
       const lap: RawLap = {};
       const lapStart = values.get(LAP_START_TIME);
@@ -319,7 +382,19 @@ function decodeOne(
       if (timestamp !== undefined) lap.end = timestamp;
       const elapsed = values.get(LAP_TOTAL_ELAPSED_TIME);
       if (elapsed !== undefined) lap.elapsed = elapsed / 1000;
-      laps.push(lap);
+      decoded.laps.push(lap);
+    } else if (definition.global === MESG_SET) {
+      const start = values.get(SET_START_TIME);
+      const duration = values.get(SET_DURATION);
+      const end = start !== undefined && duration !== undefined ? start + duration / 1000 : values.get(SET_TIMESTAMP);
+      decoded.marks.push({ start, end, elapsed: duration === undefined ? undefined : duration / 1000 });
+    } else if (definition.global === MESG_SPLIT && PRESSED_SPLIT_TYPES.has(values.get(SPLIT_TYPE) ?? -1)) {
+      const elapsed = values.get(SPLIT_TOTAL_ELAPSED_TIME);
+      decoded.marks.push({
+        start: values.get(SPLIT_START_TIME),
+        end: values.get(SPLIT_END_TIME),
+        elapsed: elapsed === undefined ? undefined : elapsed / 1000,
+      });
     }
   }
   return dataEnd + 2;

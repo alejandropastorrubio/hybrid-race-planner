@@ -126,6 +126,12 @@ describe("parseTcx", () => {
     expect(parseTcx(bytes(text)).points).toEqual([{ time: 0 }]);
   });
 
+  it("reads a Latin-1 file and ignores NUL bytes after the closing tag", () => {
+    const text = TWO_LAPS.replace("UTF-8", "ISO-8859-1").replace("</Activities>", "</Activities><!-- edici\u00F3 -->");
+    const latin1 = Uint8Array.from(text + "\0\0", (character) => character.charCodeAt(0));
+    expect(parseTcx(latin1.buffer)).toEqual(parseTcx(bytes(TWO_LAPS)));
+  });
+
   it("reads a file with one lap and one sample", () => {
     const text = activityWith(`<Lap StartTime="2026-03-01T09:00:00Z"><Track>${trackpoint("2026-03-01T09:00:00Z")}</Track></Lap>`);
     const activity = parseTcx(bytes(text));

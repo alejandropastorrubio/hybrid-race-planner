@@ -48,7 +48,7 @@ describe("t", () => {
   });
 
   it("fills every placeholder", () => {
-    expect(t("en", "errorReadFailed", { reason: "no laps" })).toBe("The file could not be read: no laps");
+    expect(t("en", "errorFileNoPosition", { format: "GPX", n: 3 })).toBe("Point 3 of this GPX file has no valid position.");
   });
 
   it("leaves a placeholder visible when its value is missing", () => {

@@ -16,10 +16,12 @@ describe("raceOrder", () => {
 });
 
 describe("ParseError", () => {
-  it("is an Error with its own name and the given message", () => {
-    const error = new ParseError("This file has no samples.");
+  it("is an Error with its own name, a code and the given message", () => {
+    const error = new ParseError("no-samples", "This file has no samples.", { format: "TCX" });
     expect(error).toBeInstanceOf(Error);
     expect(error.name).toBe("ParseError");
     expect(error.message).toBe("This file has no samples.");
+    expect(error.code).toBe("no-samples");
+    expect(error.params).toEqual({ format: "TCX" });
   });
 });

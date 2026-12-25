@@ -142,12 +142,13 @@ async function startChrome(): Promise<{ stop: () => void; port: number }> {
 interface Case {
   /** Path under tests/fixtures, or only a name when `content` is given. */
   file: string;
-  expect: "card" | "errorUnknownFormat";
+  /** "card", or the key of the error the page must show. */
+  expect: "card" | "errorUnknownFormat" | "errorFileIncomplete";
   /** The file's text when it is not one of the committed fixtures. */
   content?: string;
   /** Type the 16 times instead of using the ones found. */
   byHand?: boolean;
-  /** What the page must say the file lacked, in each language. */
+  /** What the page must say about the file, in each language. */
   says?: Record<"es" | "ca" | "en", string[]>;
 }
 
@@ -173,6 +174,16 @@ const CASES: Case[] = [
   { file: "hiit/hiit-missed-and-extra.fit", expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
   { file: "no-race.tcx", content: NO_RACE, expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
   { file: "synthetic/race-fast.truth.json", expect: "errorUnknownFormat" },
+  {
+    file: "cut-short.tcx",
+    content: NO_RACE.slice(0, 2000),
+    expect: "errorFileIncomplete",
+    says: {
+      es: ["Este archivo TCX está incompleto."],
+      ca: ["Aquest fitxer TCX està incomplet."],
+      en: ["This TCX file is cut short."],
+    },
+  },
 ];
 
 /** Sets a field as a user would, so the page sees the change. */
@@ -256,6 +267,11 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
     await page.waitFor("document.getElementById('file-error').textContent.length > 0", "the error");
     const key = await page.evaluate<string>("document.getElementById('file-error').dataset.key");
     if (key !== test.expect) problems.push(`error ${key} instead of ${test.expect}`);
+    for (const [language, texts] of Object.entries(test.says ?? {})) {
+      await page.evaluate(typeInto("#language", language, "change"));
+      const shown = await page.evaluate<string>("document.getElementById('file-error').innerText");
+      for (const text of texts) if (!shown.includes(text)) problems.push(`in ${language}, the error does not say "${text}"`);
+    }
   }
 
   if (options.screenshots) {

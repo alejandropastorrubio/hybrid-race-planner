@@ -116,6 +116,13 @@ describe("readRace", () => {
     expect(reading.suggestLapMode).toBe(true);
   });
 
+  it("points to the times on both sides of a missed press", () => {
+    // In this file the end of station 5 was not pressed.
+    const reading = readRace(readActivity("tcx", read("race-steady.laps.tcx")));
+    expect(reading).toMatchObject({ method: "laps", confident: false, reasons: ["reasonMissedPress"], check: [9, 10], suggestLapMode: false });
+    expect(reading.marks).toHaveLength(15);
+  });
+
   it("lists the times next to an unclear change of pace, in order and once", () => {
     const reading = readRace(readActivity("tcx", read("race-steady.nolaps.tcx")));
     expect(reading.method).toBe("pace");

@@ -163,10 +163,9 @@ details {
   margin: 0.75rem 0;
 }
 
+/* Not a flex box: that would hide the triangle that shows it opens. */
 summary {
-  min-height: 2.75rem;
-  display: flex;
-  align-items: center;
+  padding: 0.6rem 0;
 }
 
 .total {

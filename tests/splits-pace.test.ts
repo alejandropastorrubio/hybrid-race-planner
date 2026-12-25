@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseGpx } from "../src/parsers/gpx";
 import { parseTcx } from "../src/parsers/tcx";
+import { SCENARIOS as SIMULATED, scenarioSeed, simulate, toGpx } from "../scripts/make-race-files";
 import { splitsFromPace, type PaceSplits } from "../src/splits/pace";
 import { raceOrder, type Activity, type Point } from "../src/types";
 
@@ -28,10 +29,12 @@ function flagged(result: PaceSplits): Set<number> {
 const SCENARIOS = ["race-fast", "race-steady", "simulation"];
 // Bounds from the measurement printed below, with about one second of slack.
 // meanBound: mean boundary error. flagBound: any boundary off by more than
-// this is flagged on itself or on a neighbouring boundary.
+// this is flagged on itself or on a neighbouring boundary. It is wider for GPX:
+// its distance is noisy, so the walk in or out of a station (8 to 20 s in the
+// synthetic files) can land on the wrong side without a warning.
 const FILES = [
   { kind: "TCX without laps", file: (s: string) => `${s}.nolaps.tcx`, parse: parseTcx, meanBound: 4.5, flagBound: 10 },
-  { kind: "GPX", file: (s: string) => `${s}.gpx`, parse: parseGpx, meanBound: 10, flagBound: 15 },
+  { kind: "GPX", file: (s: string) => `${s}.gpx`, parse: parseGpx, meanBound: 5, flagBound: 20 },
 ];
 
 describe("splitsFromPace on the synthetic race files", () => {
@@ -64,6 +67,44 @@ describe("splitsFromPace on the synthetic race files", () => {
   it("prints the measured errors", () => {
     console.log(`Boundary errors of splitsFromPace (17 boundaries per file):\n${rows.join("\n")}`);
     expect(rows).toHaveLength(SCENARIOS.length * FILES.length);
+  });
+});
+
+describe("splitsFromPace on simulated GPX files", () => {
+  it("does as well on 20 more races per scenario as on the three files", () => {
+    // "Station length" is the found time minus the true one, so a method that
+    // cuts every station short shows up as a negative number.
+    const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+    const rows = SIMULATED.map((scenario, position) => {
+      const errors: number[] = [];
+      const lengths: number[] = [];
+      let silent = 0;
+      for (let seed = 1; seed <= 20; seed++) {
+        const sim = simulate(scenario, scenarioSeed(seed, position));
+        const result = splitsFromPace(parseGpx(new TextEncoder().encode(toGpx(sim)).buffer));
+        expect(result, `${scenario.id}, seed ${seed}`).not.toBeNull();
+        if (!result) continue;
+        const truth = boundaries(sim.segments);
+        const unclear = flagged(result);
+        boundaries(result.segments).forEach((t, b) => {
+          const error = Math.abs(t - (truth[b] as number));
+          errors.push(error);
+          if (error > 15 && ![b - 1, b, b + 1].some((n) => unclear.has(n))) silent++;
+        });
+        result.segments.forEach((s, i) => {
+          const real = sim.segments[i] as { start: number; end: number };
+          if (s.kind === "station") lengths.push(s.end - s.start - (real.end - real.start));
+        });
+      }
+      expect(mean(errors), scenario.id).toBeLessThan(6);
+      expect(Math.abs(mean(lengths)), scenario.id).toBeLessThan(7);
+      expect(silent / errors.length, scenario.id).toBeLessThan(0.02);
+      return (
+        `${scenario.id.padEnd(12)} mean ${mean(errors).toFixed(1)} s, max ${Math.max(...errors)} s, ` +
+        `station length ${mean(lengths).toFixed(1)} s, over 15 s without a warning ${silent} of ${errors.length}`
+      );
+    });
+    console.log(`GPX boundary errors on 20 simulated races per scenario:\n${rows.join("\n")}`);
   });
 });
 

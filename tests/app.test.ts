@@ -112,6 +112,8 @@ describe("readRace", () => {
     expect(reading.confident).toBe(false);
     expect(reading.reasons.slice(0, 2)).toEqual(["reasonNoLaps", "reasonNoDistance"]);
     expect(reading.reasons).toContain("reasonMissedPress");
+    // Run 3 and station 3, on both sides of the missing press.
+    expect(reading.check).toEqual([4, 5]);
     expect(reading.marks).toEqual(laps);
     expect(reading.tip).toBe("tipLapMode");
   });

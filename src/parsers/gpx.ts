@@ -4,7 +4,17 @@
 // to be found from pace (H7).
 
 import { ParseError, type Activity, type Point } from "../types";
-import { XmlError, descendantsNamed, localName, parseXml, readXmlText, textAt, type XmlElement } from "./xml";
+import {
+  XmlError,
+  descendantsNamed,
+  hasOpeningTag,
+  hasOpeningTagInBytes,
+  localName,
+  parseXml,
+  readXmlText,
+  textAt,
+  type XmlElement,
+} from "./xml";
 
 /** For the text of an error. */
 const GPX = { format: "GPX" } as const;
@@ -35,7 +45,8 @@ function readRoot(file: ArrayBuffer): XmlElement {
     text = readXmlText(file);
   } catch (error) {
     if (error instanceof XmlError) {
-      throw new ParseError("wrong-format", "This file is not a GPX file: it is not readable text.", GPX);
+      const code = hasOpeningTagInBytes(file, "gpx") ? "damaged" : "wrong-format";
+      throw new ParseError(code, "This file is not a GPX file: it is not readable text.", GPX);
     }
     throw error;
   }
@@ -44,7 +55,7 @@ function readRoot(file: ArrayBuffer): XmlElement {
     root = parseXml(text);
   } catch (error) {
     if (!(error instanceof XmlError)) throw error;
-    if (!/<([\w.-]+:)?gpx[\s>]/.test(text)) {
+    if (!hasOpeningTag(text, "gpx")) {
       throw new ParseError(text.trim() === "" ? "empty" : "wrong-format", "This file is not a GPX file.", GPX);
     }
     if (error.truncated) {

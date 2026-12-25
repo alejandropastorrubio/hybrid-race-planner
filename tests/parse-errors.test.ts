@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FitWriter, type FitField } from "../scripts/make-hiit-file";
-import { readActivity, type FileFormat } from "../src/app/session";
+import { detectFormat, readActivity, type FileFormat } from "../src/app/session";
 import { LANGUAGES, placeholders, t } from "../src/i18n";
 import { PARSE_ERROR_TEXT } from "../src/i18n/parse-errors";
 import { ParseError, type ParseErrorCode } from "../src/types";
@@ -18,6 +18,10 @@ const fit = (type: number) => new FitWriter().define(0, 0, [[0, 1, 0x00]]).messa
 const recorded = fit(4).message(1, [1000]).bytes();
 const flipped = recorded.slice();
 flipped[20]! ^= 1;
+const badHeader = recorded.slice();
+badHeader[0] = 13;
+/** Text with one byte that is neither UTF-8 nor declared as another encoding. */
+const badLetter = (content: string) => Uint8Array.from(content, (letter) => letter.charCodeAt(0));
 
 /** Broken files with the reason each parser must give. The type makes sure no code is left out. */
 const BROKEN: Record<ParseErrorCode, Array<[FileFormat, Uint8Array]>> = {
@@ -35,6 +39,9 @@ const BROKEN: Record<ParseErrorCode, Array<[FileFormat, Uint8Array]>> = {
   damaged: [
     ["fit", flipped],
     ["fit", new Uint8Array([...recorded, 1, 2, 3])],
+    ["fit", badHeader],
+    ["tcx", badLetter("<TrainingCenterDatabase><Notes>edici\u00f3</Notes></TrainingCenterDatabase>")],
+    ["gpx", badLetter("<gpx><name>edici\u00f3</name></gpx>")],
     ["tcx", text("<TrainingCenterDatabase><a></b></TrainingCenterDatabase>")],
     ["gpx", text("<gpx><trk></gpx>")],
   ],
@@ -83,7 +90,13 @@ describe("why a file cannot be read", () => {
     expect(new Set(shown).size).toBe(LANGUAGES.length);
     for (const sentence of shown) expect(placeholders(sentence)).toEqual([]);
     const [es, ca] = shown;
-    for (const sentence of [es, ca]) expect(sentence).not.toMatch(/\b(this|file|the|not|has|time|watch)\b/i);
+    for (const sentence of [es, ca]) expect(sentence).not.toMatch(/\b(this|file|the|not|time|watch|from)\b/i);
+  });
+
+  it("never says 'wrong format' of a file it recognised by its content", () => {
+    for (const { code, format, bytes } of CASES) {
+      if (code === "wrong-format") expect(detectFormat("download.bin", bytes.slice().buffer), format).not.toBe(format);
+    }
   });
 
   it("never puts the English detail on the page", () => {

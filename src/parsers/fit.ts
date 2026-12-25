@@ -281,7 +281,7 @@ function decodeOne(bytes: Uint8Array, view: DataView, start: number, decoded: De
   const signature = String.fromCharCode(...bytes.subarray(start + 8, start + 12));
   if ((headerSize !== 12 && headerSize !== 14) || signature !== ".FIT") {
     throw start === 0
-      ? new ParseError("wrong-format", "This file is not a FIT file.", FIT)
+      ? new ParseError(signature === ".FIT" ? "damaged" : "wrong-format", "This file is not a FIT file.", FIT)
       : damaged("there are extra bytes at the end");
   }
   if (headerSize === 14 && bytes.length - start >= 14) {

@@ -8,7 +8,7 @@ export const en = {
   loadFile: "Load a watch file (FIT, TCX or GPX)",
   errorUnknownFormat: "This file type is not supported. Use FIT, TCX or GPX.",
   errorFileEmpty: "This file is empty.",
-  errorFileFormat: "This is not a {format} file, although its name says so.",
+  errorFileFormat: "This is not a valid {format} file. Check that you chose the right one.",
   errorFileDamaged: "This {format} file is damaged. Export it again from your watch's app.",
   errorFileIncomplete: "This {format} file is cut short. Export it again from your watch's app.",
   errorFileNotActivity: "This file is not a recorded activity. It may be a course, a planned workout or settings.",

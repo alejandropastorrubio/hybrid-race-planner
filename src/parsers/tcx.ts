@@ -11,7 +11,18 @@
 // - A sample field that is not a number is left out; the sample is kept.
 
 import { ParseError, type Activity, type Lap, type Point } from "../types";
-import { XmlError, childNamed, childrenNamed, localName, parseXml, readXmlText, textAt, type XmlElement } from "./xml";
+import {
+  XmlError,
+  childNamed,
+  childrenNamed,
+  hasOpeningTag,
+  hasOpeningTagInBytes,
+  localName,
+  parseXml,
+  readXmlText,
+  textAt,
+  type XmlElement,
+} from "./xml";
 
 /** For the text of an error. */
 const TCX = { format: "TCX" } as const;
@@ -82,7 +93,10 @@ export function parseTcx(file: ArrayBuffer): Activity {
   try {
     text = readXmlText(file);
   } catch (error) {
-    if (error instanceof XmlError) throw new ParseError("wrong-format", "This file is not a TCX file: it is not text.", TCX);
+    if (error instanceof XmlError) {
+      const code = hasOpeningTagInBytes(file, "TrainingCenterDatabase") ? "damaged" : "wrong-format";
+      throw new ParseError(code, "This file is not a TCX file: it is not text.", TCX);
+    }
     throw error;
   }
   if (text.trim() === "") throw new ParseError("empty", "This file is empty.", TCX);
@@ -92,7 +106,7 @@ export function parseTcx(file: ArrayBuffer): Activity {
     root = parseXml(text);
   } catch (error) {
     if (error instanceof XmlError) {
-      if (!/<([\w.-]+:)?TrainingCenterDatabase[\s>]/.test(text)) {
+      if (!hasOpeningTag(text, "TrainingCenterDatabase")) {
         throw new ParseError("wrong-format", "This file is not a TCX file.", TCX);
       }
       const code = error.truncated ? "incomplete" : "damaged";

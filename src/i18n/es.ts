@@ -9,7 +9,7 @@ export const es: Record<MessageKey, string> = {
   loadFile: "Carga un archivo del reloj (FIT, TCX o GPX)",
   errorUnknownFormat: "Este tipo de archivo no es compatible. Usa FIT, TCX o GPX.",
   errorFileEmpty: "Este archivo está vacío.",
-  errorFileFormat: "Este archivo no es {format}, aunque su nombre lo diga.",
+  errorFileFormat: "Este archivo no es un {format} válido. Comprueba que has elegido el correcto.",
   errorFileDamaged: "Este archivo {format} está dañado. Vuelve a exportarlo desde la aplicación del reloj.",
   errorFileIncomplete: "Este archivo {format} está incompleto. Vuelve a exportarlo desde la aplicación del reloj.",
   errorFileNotActivity: "Este archivo no es una actividad grabada. Puede ser un recorrido, un entrenamiento planificado o unos ajustes.",

@@ -9,7 +9,7 @@ export const ca: Record<MessageKey, string> = {
   loadFile: "Carrega un fitxer del rellotge (FIT, TCX o GPX)",
   errorUnknownFormat: "Aquest tipus de fitxer no és compatible. Fes servir FIT, TCX o GPX.",
   errorFileEmpty: "Aquest fitxer és buit.",
-  errorFileFormat: "Aquest fitxer no és {format}, encara que el nom ho digui.",
+  errorFileFormat: "Aquest fitxer no és un {format} vàlid. Comprova que has triat el correcte.",
   errorFileDamaged: "Aquest fitxer {format} està malmès. Torna'l a exportar des de l'aplicació del rellotge.",
   errorFileIncomplete: "Aquest fitxer {format} està incomplet. Torna'l a exportar des de l'aplicació del rellotge.",
   errorFileNotActivity: "Aquest fitxer no és una activitat enregistrada. Pot ser un recorregut, un entrenament planificat o una configuració.",

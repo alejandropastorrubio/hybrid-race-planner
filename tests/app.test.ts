@@ -8,11 +8,12 @@ import {
   parseDuration,
   planFromInputs,
   readActivity,
+  readRace,
   segmentsFromDurations,
   suggestedTarget,
 } from "../src/app/session";
 import { cardModel, drawCard, type CardCanvas } from "../src/card";
-import { raceOrder } from "../src/types";
+import { raceOrder, type Activity } from "../src/types";
 
 const dir = new URL("./fixtures/synthetic/", import.meta.url);
 
@@ -63,6 +64,83 @@ describe("findSplits", () => {
   });
 });
 
+describe("readRace", () => {
+  /** Back-to-back pieces of these lengths, in seconds. */
+  const pieces = (seconds: number[]) => {
+    let start = 0;
+    return seconds.map((length) => {
+      const lap = { start, end: start + length };
+      start = lap.end;
+      return lap;
+    });
+  };
+  /** One sample every 5 s with the distance stuck at zero, as an interval mode writes it. */
+  const still = (until: number) => Array.from({ length: Math.floor(until / 5) + 1 }, (_, i) => ({ time: i * 5, distance: 0, heartRate: 150 }));
+
+  it("adds nothing to a result it is sure about", () => {
+    const reading = readRace(readActivity("tcx", read("race-fast.laps.tcx")), "tcx");
+    expect(reading).toMatchObject({ method: "laps", confident: true, reasons: [], check: [], marks: [], tip: null });
+    expect(reading.seconds.every((s) => s !== null && s > 0)).toBe(true);
+  });
+
+  it("leaves 16 empty times when the file holds no race, and says what it lacked", () => {
+    const reading = readRace({ points: still(1800), laps: [] }, "fit");
+    expect(reading.method).toBe("hand");
+    expect(reading.seconds).toEqual(new Array(16).fill(null));
+    expect(reading.reasons).toEqual(["reasonNoLaps", "reasonNoDistance"]);
+    expect(reading.tip).toBe("tipLapMode");
+    expect(reading.marks).toEqual([]);
+  });
+
+  it("counts one lap over the whole recording as no laps", () => {
+    expect(readRace({ points: still(1800), laps: [{ start: 0, end: 1800 }] }, "tcx").reasons).toContain("reasonNoLaps");
+  });
+
+  it("offers the pieces to copy when there are laps but too few for a race", () => {
+    const laps = pieces([300, 250, 310]);
+    const points = Array.from({ length: 173 }, (_, i) => ({ time: i * 5, distance: i * 15 }));
+    const reading = readRace({ points, laps }, "tcx");
+    expect(reading).toMatchObject({ method: "hand", reasons: ["reasonFewLaps"], marks: laps, tip: null });
+  });
+
+  it("says that presses of an interval mode came without laps or distance", () => {
+    // 15 pieces: the press between run 3 and station 3 is missing.
+    const laps = pieces([300, 250, 305, 260, 560, 310, 270, 312, 300, 315, 230, 320, 410, 330, 205]);
+    const activity: Activity = { points: still(laps.at(-1)!.end), laps, lapSource: "sets" };
+    const reading = readRace(activity, "fit");
+    expect(reading.method).toBe("sets");
+    expect(reading.confident).toBe(false);
+    expect(reading.reasons.slice(0, 2)).toEqual(["reasonNoLaps", "reasonNoDistance"]);
+    expect(reading.reasons).toContain("reasonMissedPress");
+    // Run 3 and station 3, on both sides of the missing press.
+    expect(reading.check).toEqual([4, 5]);
+    expect(reading.marks).toEqual(laps);
+    expect(reading.tip).toBe("tipLapMode");
+  });
+
+  it("does not blame the watch for the laps a GPX file cannot hold", () => {
+    // Every lap was pressed in this race; the format drops them.
+    const reading = readRace(readActivity("gpx", read("simulation.gpx")), "gpx");
+    expect(reading).toMatchObject({ method: "pace", confident: false, reasons: ["reasonGpxNoLaps"], tip: "tipOtherFormat" });
+  });
+
+  it("points to the times on both sides of a missed press", () => {
+    // In this file the end of station 5 was not pressed.
+    const reading = readRace(readActivity("tcx", read("race-steady.laps.tcx")), "tcx");
+    expect(reading).toMatchObject({ method: "laps", confident: false, reasons: ["reasonMissedPress"], check: [9, 10], tip: null });
+    expect(reading.marks).toHaveLength(15);
+  });
+
+  it("lists the times next to an unclear change of pace, in order and once", () => {
+    const reading = readRace(readActivity("tcx", read("race-steady.nolaps.tcx")), "tcx");
+    expect(reading.method).toBe("pace");
+    expect(reading.confident).toBe(false);
+    expect(reading.check.length).toBeGreaterThan(0);
+    expect(reading.check).toEqual([...new Set(reading.check)].sort((a, b) => a - b));
+    for (const i of reading.check) expect(i).toBeLessThan(16);
+  });
+});
+
 describe("times typed by the user", () => {
   it.each([
     ["4:05", 245],
@@ -104,18 +182,18 @@ describe("planFromInputs", () => {
   });
 
   it.each([
-    [{ target: "soon" }, "errorTarget"],
-    [{ target: "0:00" }, "errorTarget"],
-    [{ target: "4:00:01" }, "errorTarget"],
-    [{ runSharePercent: 0 }, "errorPlan"],
-    [{ runSharePercent: Number.NaN }, "errorPlan"],
-    [{ runFadePercent: 25 }, "errorPlan"],
-    [{ stationWeights: [1, 1, 1, 1, 1, 1, 1, 0] }, "errorPlan"],
-    [{ stationWeights: [1, 1, 1] }, "errorPlan"],
+    [{ target: "soon" }, "errorTarget", "target"],
+    [{ target: "0:00" }, "errorTarget", "target"],
+    [{ target: "4:00:01" }, "errorTarget", "target"],
+    [{ runSharePercent: 0 }, "errorPlan", "runShare"],
+    [{ runSharePercent: Number.NaN }, "errorPlan", "runShare"],
+    [{ runFadePercent: 25 }, "errorPlan", "runFade"],
+    [{ stationWeights: [1, 1, 1, 1, 1, 1, 1, 0] }, "errorPlan", 8],
+    [{ stationWeights: [1, 1, 1] }, "errorPlan", 4],
     // Station 1 would get 99% of 4 hours: more than the card can show in one row.
-    [{ target: "4:00:00", runSharePercent: 1, stationWeights: [1000, 1, 1, 1, 1, 1, 1, 1] }, "errorPlan"],
-  ])("rejects %j with %s", (change, error) => {
-    expect(planFromInputs({ ...DEFAULT_INPUTS, ...change })).toEqual({ error });
+    [{ target: "4:00:00", runSharePercent: 1, stationWeights: [1000, 1, 1, 1, 1, 1, 1, 1] }, "errorPlanTooLong", 1],
+  ])("rejects %j with %s, and says which field to fix", (change, error, field) => {
+    expect(planFromInputs({ ...DEFAULT_INPUTS, ...change })).toEqual({ error, field });
   });
 });
 

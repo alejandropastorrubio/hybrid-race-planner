@@ -1,62 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { FitWriter, type FitField as Field } from "../scripts/make-hiit-file";
 import { FIT_EPOCH_OFFSET_S, fitCrc, parseFit } from "../src/parsers/fit";
 import { ParseError } from "../src/types";
-
-// A small FIT writer, enough to make synthetic activity files for the tests.
-// Base types: 0x00 enum, 0x02 uint8, 0x84 uint16, 0x85 sint32, 0x86 uint32.
-type Field = [number: number, size: number, baseType: number];
-
-class FitWriter {
-  private data: number[] = [];
-  private defs = new Map<number, { fields: Field[]; bigEndian: boolean; devSizes: number[] }>();
-
-  define(local: number, global: number, fields: Field[], opts: { bigEndian?: boolean; devSizes?: number[] } = {}) {
-    const bigEndian = opts.bigEndian ?? false;
-    const devSizes = opts.devSizes ?? [];
-    this.data.push(0x40 | (devSizes.length ? 0x20 : 0) | local, 0, bigEndian ? 1 : 0);
-    this.data.push(...(bigEndian ? [global >> 8, global & 0xff] : [global & 0xff, global >> 8]));
-    this.data.push(fields.length);
-    for (const f of fields) this.data.push(...f);
-    if (devSizes.length) {
-      this.data.push(devSizes.length);
-      devSizes.forEach((size, i) => this.data.push(i, size, 0));
-    }
-    this.defs.set(local, { fields, bigEndian, devSizes });
-    return this;
-  }
-
-  /** One data message. `compressed` writes a compressed timestamp header with that 5-bit offset. */
-  message(local: number, values: number[], compressed?: number) {
-    const def = this.defs.get(local)!;
-    this.data.push(compressed === undefined ? local : 0x80 | (local << 5) | compressed);
-    def.fields.forEach(([, size, baseType], i) => {
-      const buf = new DataView(new ArrayBuffer(size));
-      const v = values[i]!;
-      const le = !def.bigEndian;
-      if (size === 1) buf.setUint8(0, v);
-      else if (size === 2) buf.setUint16(0, v, le);
-      else if (baseType === 0x85) buf.setInt32(0, v, le);
-      else buf.setUint32(0, v, le);
-      this.data.push(...new Uint8Array(buf.buffer));
-    });
-    for (const size of def.devSizes) this.data.push(...new Array<number>(size).fill(0xab));
-    return this;
-  }
-
-  bytes(headerSize: 12 | 14 = 14): Uint8Array {
-    const header = new Uint8Array(headerSize);
-    const view = new DataView(header.buffer);
-    header[0] = headerSize;
-    header[1] = 0x20;
-    view.setUint16(2, 2100, true);
-    view.setUint32(4, this.data.length, true);
-    header.set([0x2e, 0x46, 0x49, 0x54], 8); // ".FIT"
-    if (headerSize === 14) view.setUint16(12, fitCrc(header.subarray(0, 12)), true);
-    const body = new Uint8Array([...header, ...this.data, 0, 0]);
-    new DataView(body.buffer).setUint16(body.length - 2, fitCrc(body.subarray(0, body.length - 2)), true);
-    return body;
-  }
-}
 
 const buffer = (bytes: Uint8Array): ArrayBuffer => bytes.slice().buffer;
 
@@ -65,6 +10,7 @@ const T0 = Date.UTC(2026, 2, 1, 9) / 1000 - FIT_EPOCH_OFFSET_S;
 const deg = (d: number) => Math.round((d * 2 ** 31) / 180);
 
 const FILE_ID: Field[] = [[0, 1, 0x00]];
+// Base types: 0x00 enum, 0x02 uint8, 0x85 sint32, 0x86 uint32.
 const RECORD: Field[] = [
   [253, 4, 0x86],
   [0, 4, 0x85],
@@ -129,6 +75,18 @@ describe("parseFit", () => {
     expect(points.map((p) => p.time)).toEqual([0, 1, 3, 32]);
     expect(points.map((p) => p.heartRate)).toEqual([100, 101, 102, 103]);
     expect(points[1]!.latitude).toBeUndefined();
+  });
+
+  it("reads compressed timestamps after 2058, when the time needs all 32 bits", () => {
+    const late = Date.UTC(2060, 0, 1) / 1000 - FIT_EPOCH_OFFSET_S;
+    expect(late).toBeGreaterThan(2 ** 31);
+    const w = new FitWriter()
+      .define(0, 20, RECORD)
+      .message(0, [late, deg(1), deg(2), 100, 0])
+      .define(1, 20, [[3, 1, 0x02]])
+      .message(1, [101], (late + 5) % 32)
+      .message(1, [102], (late + 35) % 32);
+    expect(parseFit(buffer(w.bytes())).points.map((p) => p.time)).toEqual([0, 5, 35]);
   });
 
   it("reads big-endian messages and skips developer fields", () => {

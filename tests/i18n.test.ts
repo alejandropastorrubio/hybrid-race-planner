@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LANGUAGES, MESSAGES, pickLanguage, placeholders, t } from "../src/i18n";
 
@@ -22,6 +23,23 @@ describe("translations", () => {
   });
 });
 
+describe("what a run piece holds", () => {
+  // Athletes press when they enter and leave a station, so the piece in
+  // between is more than 1 km of running. The page has to say so everywhere.
+  it.each(LANGUAGES)("%s says it on the page, in the plan and on the card", (language) => {
+    for (const key of ["runNote", "planNote", "assumptionRunShare", "runsColumn"] as const) {
+      expect(MESSAGES[language][key], key).toMatch(/transici|transition/);
+    }
+  });
+
+  it("shows both notes on the page", () => {
+    const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+    const used = [...html.matchAll(/data-i18n="(\w+)"/g)].map((match) => match[1]);
+    expect(used).toEqual(expect.arrayContaining(["runNote", "planNote"]));
+    for (const key of used) expect(keys, key).toContain(key);
+  });
+});
+
 describe("t", () => {
   it("returns the text in each language", () => {
     expect(t("en", "segmentStation", { n: 4 })).toBe("Station 4");
@@ -30,7 +48,7 @@ describe("t", () => {
   });
 
   it("fills every placeholder", () => {
-    expect(t("en", "errorReadFailed", { reason: "no laps" })).toBe("The file could not be read: no laps");
+    expect(t("en", "errorFileNoPosition", { format: "GPX", n: 3 })).toBe("Point 3 of this GPX file has no valid position.");
   });
 
   it("leaves a placeholder visible when its value is missing", () => {

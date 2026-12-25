@@ -13,47 +13,80 @@
     <title>Hybrid race planner</title>
   </head>
   <body>
+    <header>
+      <h1 data-i18n="appTitle">Hybrid race planner</h1>
+      <p data-i18n="appTagline">Plan and review a race of 8 km of running and 8 workout stations.</p>
+      <p class="note" data-i18n="privacyNote">Your file is read on this device and never uploaded.</p>
+      <p class="language">
+        <label for="language" data-i18n="language">Language</label>
+        <select id="language">
+          <option value="es" lang="es">Español</option>
+          <option value="ca" lang="ca">Català</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </p>
+    </header>
     <main id="app">
-      <header>
-        <h1 data-i18n="appTitle">Hybrid race planner</h1>
-        <p data-i18n="appTagline">Plan and review a race of 8 km of running and 8 workout stations.</p>
-        <p class="note" data-i18n="privacyNote">Your file is read on this device and never uploaded.</p>
-        <p class="language">
-          <label for="language" data-i18n="language">Language</label>
-          <select id="language">
-            <option value="es" lang="es">Español</option>
-            <option value="ca" lang="ca">Català</option>
-            <option value="en" lang="en">English</option>
-          </select>
-        </p>
-      </header>
 
       <section aria-labelledby="file-label">
         <label id="file-label" for="file" class="file-label" data-i18n="loadFile">Load a watch file (FIT, TCX or GPX)</label>
-        <input id="file" type="file" accept=".fit,.tcx,.gpx" aria-describedby="file-error" />
+        <!-- The real control lies unseen over a face of our own, because the browser
+             writes its button in the browser's language, not in the page's. -->
+        <div class="file-control">
+          <input id="file" type="file" accept=".fit,.tcx,.gpx" aria-describedby="file-name file-error" />
+          <span class="button" aria-hidden="true" data-i18n="chooseFile">Choose a file</span>
+          <span id="file-name" data-i18n="noFile">No file chosen</span>
+        </div>
         <p id="file-error" class="error" role="alert"></p>
+        <!-- Tells a screen reader what came out, without moving the focus. -->
+        <p id="file-status" class="visually-hidden" role="status"></p>
       </section>
 
       <section id="splits" aria-labelledby="splits-title" hidden>
         <h2 id="splits-title" data-i18n="splitsTitle">Splits</h2>
         <p id="splits-method"></p>
-        <p id="splits-unsure" class="warning" data-i18n="splitsUnsure" hidden></p>
+        <div id="splits-doubts" class="warning" hidden>
+          <p id="splits-unsure" data-i18n="splitsUnsure"></p>
+          <div id="reasons">
+            <h3 data-i18n="reasonsTitle">What was missing or looks wrong</h3>
+            <ul id="reason-list"></ul>
+          </div>
+          <p id="check-first"></p>
+          <p id="tip"></p>
+        </div>
+        <details id="marks" hidden>
+          <summary data-i18n="marksTitle">Pieces between button presses in the file</summary>
+          <p class="note" data-i18n="marksNote"></p>
+          <table>
+            <caption class="visually-hidden" data-i18n="marksTitle"></caption>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="markNumber">Piece</th>
+                <th scope="col" data-i18n="markStart">Starts at</th>
+                <th scope="col" data-i18n="markLength">Lasts</th>
+              </tr>
+            </thead>
+            <tbody id="mark-rows"></tbody>
+          </table>
+        </details>
+        <p class="note" data-i18n="runNote"></p>
         <fieldset>
           <legend data-i18n="editSplits">Correct the splits</legend>
           <ol id="split-list" class="rows"></ol>
         </fieldset>
-        <p class="total"><span data-i18n="finishTime">Finish time</span>: <output id="finish" for="split-list"></output></p>
+        <p class="total"><span data-i18n="finishTime">Finish time</span>: <output id="finish" aria-live="off"></output></p>
         <p id="splits-error" class="error" role="alert"></p>
       </section>
 
       <section id="plan" aria-labelledby="plan-title" hidden>
         <h2 id="plan-title" data-i18n="planTitle">Pacing plan</h2>
+        <p class="note" data-i18n="planNote"></p>
         <p class="field">
           <label for="target" data-i18n="targetTime">Target time</label>
           <input id="target" type="text" inputmode="decimal" autocomplete="off" placeholder="1:25:00" aria-describedby="plan-error" />
         </p>
         <p class="field">
-          <label for="run-share" data-i18n="assumptionRunShare">Share of the time spent running</label>
+          <label for="run-share" data-i18n="assumptionRunShare">Share of the time for the runs, transition included</label>
           <span class="unit"><input id="run-share" type="number" min="1" max="99" step="1" value="50" aria-describedby="plan-error" /> %</span>
         </p>
         <p class="field">
@@ -64,11 +97,23 @@
           <summary data-i18n="stationWeights">Time of each station compared with the others</summary>
           <ol id="weight-list" class="rows"></ol>
         </details>
+        <table id="targets" hidden>
+          <caption data-i18n="targetsTitle">Target for each run and station</caption>
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden" data-i18n="targetNumber">Number</span></th>
+              <th scope="col" data-i18n="runsColumn">Runs + transition</th>
+              <th scope="col" data-i18n="stationsColumn">Stations</th>
+            </tr>
+          </thead>
+          <tbody id="target-rows"></tbody>
+        </table>
         <p id="plan-error" class="error" role="alert"></p>
         <button id="make" type="button" data-i18n="makeCard">Make the card</button>
       </section>
 
-      <section id="card" hidden>
+      <section id="card" aria-labelledby="card-title" hidden>
+        <h2 id="card-title" tabindex="-1" data-i18n="cardTitle">Debrief card</h2>
         <img id="card-image" alt="" width="1080" height="1350" />
         <a id="save" class="button" download="race-card.png" data-i18n="saveCard">Save the image</a>
       </section>

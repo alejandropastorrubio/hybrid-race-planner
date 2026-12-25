@@ -37,6 +37,17 @@ describe("parseXml", () => {
     expect(Object.keys(root.attributes)).toEqual(["constructor", "__proto__", "toString"]);
   });
 
+  it.each([
+    ["Run & lift", "Run & lift"],
+    ["a&nbsp;b &amp c", "a&nbsp;b &amp c"],
+    ["&constructor; &#0; &#x110000; &#xZZ;", "&constructor; &#0; &#x110000; &#xZZ;"],
+    ["&amp;lt; & &lt;", "&lt; & <"],
+  ])("keeps what it cannot decode in %j", (written, read) => {
+    const root = parseXml(`<a note="${written}">${written}</a>`);
+    expect(root.text).toBe(read);
+    expect(root.attributes.note).toBe(read);
+  });
+
   it("handles deep nesting without recursion limits", () => {
     const depth = 20000;
     const root = parseXml("<n>".repeat(depth) + "</n>".repeat(depth));
@@ -50,8 +61,6 @@ describe("parseXml", () => {
     ["<a>", "never closed"],
     ["</a>", "no opening tag"],
     ["<a/><b/>", "second root"],
-    ["<a>&nbsp;</a>", "Unknown entity"],
-    ["<a>fish & chips</a>", "Unfinished entity"],
     ["<a x=1/>", "Malformed attribute"],
     ['<a x="1" x="2"/>', "Repeated attribute"],
     ["<a><!-- open</a>", "Unclosed comment"],
@@ -61,5 +70,18 @@ describe("parseXml", () => {
   ])("rejects %j", (source, message) => {
     expect(() => parseXml(source)).toThrow(XmlError);
     expect(() => parseXml(source)).toThrow(message);
+  });
+
+  it.each([
+    ["<a>", true],
+    ["<a><b>text &am", true],
+    ["<a><b", true],
+    ["<a><!-- open", true],
+    ["<a><b></a>", false],
+    ["<a <b/></a>", false],
+    ["<a/>text", false],
+    ["", false],
+  ])("says whether %j was cut short: %s", (source, truncated) => {
+    expect(() => parseXml(source)).toThrow(expect.objectContaining({ name: "XmlError", truncated }));
   });
 });

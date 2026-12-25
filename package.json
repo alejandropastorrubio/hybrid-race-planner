@@ -3,13 +3,14 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "license": "MIT",
   "description": "Plan and review hybrid fitness races in the browser.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "fixtures": "node --experimental-strip-types scripts/make-race-files.ts"
+    "fixtures": "node --experimental-strip-types scripts/make-race-files.ts && node --experimental-strip-types scripts/make-hiit-file.ts"
   },
   "engines": {
     "node": ">=22.12.0"

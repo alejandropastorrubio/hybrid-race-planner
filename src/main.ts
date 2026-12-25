@@ -4,17 +4,19 @@
 import "./style.css";
 import {
   detectFormat,
-  durations,
-  findSplits,
   invalidDurations,
   parseDuration,
   planFromInputs,
   readActivity,
+  readRace,
   segmentsFromDurations,
   suggestedTarget,
+  type PlanField,
+  type RaceReading,
 } from "./app/session";
-import { cardModel, formatDuration, renderCard, segmentLabel } from "./card";
-import { LANGUAGES, pickLanguage, t, type Language, type MessageKey } from "./i18n";
+import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
+import { LANGUAGES, pickLanguage, t, type Language, type MessageKey, type Params } from "./i18n";
+import { PARSE_ERROR_TEXT } from "./i18n/parse-errors";
 import { ParseError, raceOrder, SEGMENTS_PER_KIND } from "./types";
 
 const LANGUAGE_KEY = "language";
@@ -28,10 +30,19 @@ function element<T extends HTMLElement>(id: string): T {
 const ui = {
   language: element<HTMLSelectElement>("language"),
   file: element<HTMLInputElement>("file"),
+  fileName: element("file-name"),
   fileError: element("file-error"),
+  fileStatus: element("file-status"),
   splits: element("splits"),
   splitsMethod: element("splits-method"),
+  splitsDoubts: element("splits-doubts"),
   splitsUnsure: element("splits-unsure"),
+  reasons: element("reasons"),
+  reasonList: element("reason-list"),
+  checkFirst: element("check-first"),
+  tip: element("tip"),
+  marks: element<HTMLDetailsElement>("marks"),
+  markRows: element("mark-rows"),
   splitList: element<HTMLOListElement>("split-list"),
   finish: element<HTMLOutputElement>("finish"),
   splitsError: element("splits-error"),
@@ -40,19 +51,30 @@ const ui = {
   runShare: element<HTMLInputElement>("run-share"),
   runFade: element<HTMLInputElement>("run-fade"),
   weightList: element<HTMLOListElement>("weight-list"),
+  targets: element("targets"),
+  targetRows: element("target-rows"),
   planError: element("plan-error"),
   make: element<HTMLButtonElement>("make"),
   card: element("card"),
+  cardTitle: element("card-title"),
   cardImage: element<HTMLImageElement>("card-image"),
   save: element<HTMLAnchorElement>("save"),
 };
 
 const state: {
   language: Language;
-  start: number;
-  method: MessageKey | null;
+  reading: RaceReading | null;
+  /** True once the user changes the target, so it no longer follows the times. */
+  targetTouched: boolean;
   cardUrl: string | null;
-} = { language: initialLanguage(), start: 0, method: null, cardUrl: null };
+} = { language: initialLanguage(), reading: null, targetTouched: false, cardUrl: null };
+
+const METHOD_TEXT: Record<RaceReading["method"], MessageKey> = {
+  laps: "splitsFromLaps",
+  sets: "splitsFromSets",
+  pace: "splitsFromPace",
+  hand: "splitsByHand",
+};
 
 function initialLanguage(): Language {
   try {
@@ -82,24 +104,59 @@ function applyTexts(): void {
   for (const label of document.querySelectorAll<HTMLElement>("[data-weight]")) {
     label.textContent = t(language, "assumptionStationWeight", { n: Number(label.dataset.weight) });
   }
-  ui.splitsMethod.textContent = state.method ? t(language, state.method) : "";
-  ui.cardImage.alt = t(language, "cardAlt");
+  if (state.reading) showReading(state.reading);
+  const file = ui.file.files?.[0];
+  if (file) ui.fileName.textContent = file.name;
   // Errors already shown are written again in the new language.
   for (const node of [ui.fileError, ui.splitsError, ui.planError]) {
     const key = node.dataset.key as MessageKey | undefined;
-    node.textContent = key ? t(language, key, { reason: node.dataset.reason ?? "" }) : "";
+    node.textContent = key ? t(language, key, JSON.parse(node.dataset.params ?? "{}") as Params) : "";
   }
 }
 
-function showError(node: HTMLElement, key: MessageKey | null, reason = ""): void {
+function showError(node: HTMLElement, key: MessageKey | null, params: Params = {}): void {
   if (key) {
     node.dataset.key = key;
-    node.dataset.reason = reason;
+    node.dataset.params = JSON.stringify(params);
   } else {
     delete node.dataset.key;
-    delete node.dataset.reason;
+    delete node.dataset.params;
   }
-  node.textContent = key ? t(state.language, key, { reason }) : "";
+  node.textContent = key ? t(state.language, key, params) : "";
+}
+
+/** How the times were found, what the file lacked and the pieces to copy from. */
+function showReading(reading: RaceReading): void {
+  const language = state.language;
+  ui.splitsMethod.textContent = t(language, METHOD_TEXT[reading.method]);
+  ui.splitsDoubts.hidden = reading.confident;
+  ui.splitsUnsure.hidden = reading.method === "hand";
+  ui.reasons.hidden = reading.reasons.length === 0;
+  ui.reasonList.replaceChildren(
+    ...reading.reasons.map((key) => {
+      const item = document.createElement("li");
+      item.textContent = t(language, key);
+      return item;
+    }),
+  );
+  const order = raceOrder();
+  const segments = reading.check.map((i) => segmentLabel(language, order[i]!)).join(", ");
+  ui.checkFirst.hidden = segments === "";
+  ui.checkFirst.textContent = segments ? t(language, "checkFirst", { segments }) : "";
+  ui.tip.hidden = reading.tip === null;
+  ui.tip.textContent = reading.tip ? t(language, reading.tip) : "";
+  ui.marks.hidden = reading.marks.length === 0;
+  ui.markRows.replaceChildren(
+    ...reading.marks.map(({ start, end }, i) => {
+      const line = document.createElement("tr");
+      for (const value of [String(i + 1), formatDuration(start), formatDuration(end - start)]) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        line.append(cell);
+      }
+      return line;
+    }),
+  );
 }
 
 // Rows
@@ -113,7 +170,7 @@ function row(labelText: { attribute: string; value: string }, input: HTMLInputEl
   return item;
 }
 
-function buildSplitRows(seconds: number[]): void {
+function buildSplitRows(seconds: ReadonlyArray<number | null>): void {
   ui.splitList.replaceChildren(
     ...raceOrder().map(({ kind, index }, i) => {
       const input = document.createElement("input");
@@ -121,7 +178,9 @@ function buildSplitRows(seconds: number[]): void {
       input.type = "text";
       input.inputMode = "decimal";
       input.autocomplete = "off";
-      input.value = formatDuration(seconds[i] ?? 0);
+      const value = seconds[i] ?? null;
+      input.value = value === null ? "" : formatDuration(value);
+      input.placeholder = "4:30";
       input.setAttribute("aria-describedby", "splits-error");
       input.addEventListener("input", updateFinish);
       return row({ attribute: "data-segment", value: `${kind}:${index}` }, input);
@@ -148,54 +207,121 @@ function splitInputs(): HTMLInputElement[] {
   return [...ui.splitList.querySelectorAll<HTMLInputElement>("input")];
 }
 
-/** The typed durations, and marks the ones that cannot be used. */
-function readDurations(): { seconds: Array<number | null>; invalid: number[] } {
+/**
+ * The typed durations, and marks the ones that cannot be used. An empty time
+ * is marked only when `markEmpty` is set: while typing, it is just not done yet.
+ */
+function readDurations(markEmpty: boolean): { seconds: Array<number | null>; invalid: number[] } {
   const inputs = splitInputs();
   const seconds = inputs.map((input) => parseDuration(input.value));
   const invalid = invalidDurations(seconds);
-  inputs.forEach((input, i) => input.setAttribute("aria-invalid", String(invalid.includes(i))));
+  inputs.forEach((input, i) =>
+    input.setAttribute("aria-invalid", String(invalid.includes(i) && (markEmpty || input.value.trim() !== ""))),
+  );
   return { seconds, invalid };
 }
 
 function updateFinish(): void {
-  const { seconds, invalid } = readDurations();
-  ui.finish.value = invalid.length === 0 ? formatDuration(seconds.reduce<number>((a, b) => a + (b ?? 0), 0)) : "\u2013";
+  const { seconds, invalid } = readDurations(false);
+  const finish = invalid.length === 0 ? seconds.reduce<number>((a, b) => a + (b ?? 0), 0) : null;
+  ui.finish.value = finish === null ? "\u2013" : formatDuration(finish);
+  if (finish !== null) showError(ui.splitsError, null);
+  if (finish !== null && !state.targetTouched) ui.target.value = formatDuration(suggestedTarget(finish));
+  updatePlan();
+}
+
+// The plan
+
+function readPlan(): ReturnType<typeof planFromInputs> {
+  return planFromInputs({
+    target: ui.target.value,
+    runSharePercent: ui.runShare.valueAsNumber,
+    runFadePercent: ui.runFade.valueAsNumber,
+    stationWeights: [...ui.weightList.querySelectorAll<HTMLInputElement>("input")].map((input) => input.valueAsNumber),
+  });
+}
+
+/** Shows the 16 targets for the plan as it is typed, and drops a card made from an older plan. */
+function updatePlan(): void {
   hideCard();
+  showPlanError(null);
+  const result = readPlan();
+  // Half-typed values are not an error yet: the message comes with the button.
+  ui.targets.hidden = "error" in result;
+  if ("error" in result) return;
+  const targets = result.plan.targets;
+  ui.targetRows.replaceChildren(
+    ...Array.from({ length: SEGMENTS_PER_KIND }, (_, i) => {
+      const line = document.createElement("tr");
+      const number = document.createElement("th");
+      number.scope = "row";
+      number.textContent = String(i + 1);
+      line.append(number);
+      for (const target of targets.slice(2 * i, 2 * i + 2)) {
+        const cell = document.createElement("td");
+        cell.textContent = formatDuration(target.seconds);
+        line.append(cell);
+      }
+      return line;
+    }),
+  );
+}
+
+function planInput(field: PlanField): HTMLInputElement {
+  if (field === "target") return ui.target;
+  if (field === "runShare") return ui.runShare;
+  if (field === "runFade") return ui.runFade;
+  return element<HTMLInputElement>(`weight-${field}`);
+}
+
+/** Writes the error and marks its field, or clears both with null. */
+function showPlanError(problem: { error: MessageKey; field: PlanField } | null): void {
+  for (const input of ui.plan.querySelectorAll("input")) input.removeAttribute("aria-invalid");
+  showError(ui.planError, problem?.error ?? null);
+  if (!problem) return;
+  const input = planInput(problem.field);
+  input.setAttribute("aria-invalid", "true");
+  // The weights are folded away, and a hidden field cannot take the focus.
+  const fold = input.closest("details");
+  if (fold) fold.open = true;
+  input.focus();
 }
 
 // Loading
 
 async function loadFile(file: File): Promise<void> {
   showError(ui.fileError, null);
+  ui.fileName.textContent = file.name;
+  ui.fileStatus.textContent = "";
   hideCard();
   const buffer = await file.arrayBuffer();
   const format = detectFormat(file.name, buffer);
   if (!format) return failLoad("errorUnknownFormat");
-  let found;
+  let reading: RaceReading;
   try {
-    found = findSplits(readActivity(format, buffer));
+    reading = readRace(readActivity(format, buffer), format);
   } catch (error) {
-    if (error instanceof ParseError) return failLoad("errorReadFailed", error.message);
+    if (error instanceof ParseError) return failLoad(PARSE_ERROR_TEXT[error.code], error.params);
     throw error;
   }
-  if (!found) return failLoad("errorNoRace");
 
-  const seconds = durations(found.segments);
-  state.start = found.segments[0]?.start ?? 0;
-  state.method = found.method === "laps" ? "splitsFromLaps" : "splitsFromPace";
-  buildSplitRows(seconds);
-  ui.splitsUnsure.hidden = found.confident;
-  ui.target.value = formatDuration(suggestedTarget(seconds.reduce((a, b) => a + b, 0)));
+  state.reading = reading;
+  state.targetTouched = false;
+  buildSplitRows(reading.seconds);
+  ui.marks.open = reading.method === "hand";
+  ui.target.value = "";
   showError(ui.splitsError, null);
-  showError(ui.planError, null);
   ui.splits.hidden = false;
   ui.plan.hidden = false;
   applyTexts();
   updateFinish();
+  const texts: MessageKey[] = [METHOD_TEXT[reading.method]];
+  if (!reading.confident && reading.method !== "hand") texts.push("splitsUnsure");
+  ui.fileStatus.textContent = texts.map((key) => t(state.language, key)).join(" ");
 }
 
-function failLoad(key: MessageKey, reason = ""): void {
-  showError(ui.fileError, key, reason);
+function failLoad(key: MessageKey, params: Params = {}): void {
+  showError(ui.fileError, key, params);
   ui.splits.hidden = true;
   ui.plan.hidden = true;
 }
@@ -208,8 +334,9 @@ function hideCard(): void {
   state.cardUrl = null;
 }
 
-function makeCard(): void {
-  const { seconds, invalid } = readDurations();
+/** Makes the card, and goes to it unless it is only drawn again in another language. */
+function makeCard(goToCard: boolean): void {
+  const { seconds, invalid } = readDurations(true);
   if (invalid.length > 0) {
     showError(ui.splitsError, "errorDuration");
     splitInputs()[invalid[0] as number]?.focus();
@@ -217,21 +344,16 @@ function makeCard(): void {
   }
   showError(ui.splitsError, null);
 
-  const result = planFromInputs({
-    target: ui.target.value,
-    runSharePercent: ui.runShare.valueAsNumber,
-    runFadePercent: ui.runFade.valueAsNumber,
-    stationWeights: [...ui.weightList.querySelectorAll<HTMLInputElement>("input")].map((input) => input.valueAsNumber),
-  });
+  const result = readPlan();
   if ("error" in result) {
-    showError(ui.planError, result.error);
-    (result.error === "errorTarget" ? ui.target : ui.runShare).focus();
+    showPlanError(result);
     return;
   }
-  showError(ui.planError, null);
+  showPlanError(null);
 
-  const segments = segmentsFromDurations(state.start, seconds as number[]);
-  const canvas = renderCard(cardModel(segments, result.plan), state.language);
+  const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds as number[]);
+  const model = cardModel(segments, result.plan);
+  const canvas = renderCard(model, state.language);
   canvas.toBlob((blob) => {
     if (!blob) return;
     hideCard();
@@ -239,7 +361,16 @@ function makeCard(): void {
     ui.cardImage.src = state.cardUrl;
     ui.save.href = state.cardUrl;
     ui.card.hidden = false;
-    ui.card.scrollIntoView({ behavior: "smooth", block: "start" });
+    ui.cardImage.alt = t(state.language, "cardAlt", {
+      finish: formatDuration(model.finishSeconds),
+      difference: differenceText(state.language, model.diffSeconds),
+      strongest: segmentLabel(state.language, model.strongest),
+      weakest: segmentLabel(state.language, model.weakest),
+    });
+    if (!goToCard) return;
+    ui.cardTitle.focus({ preventScroll: true });
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ui.card.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }, "image/png");
 }
 
@@ -252,8 +383,10 @@ ui.language.addEventListener("change", () => {
   } catch {
     // Not saved; the choice still applies now.
   }
+  // Already announced, and the page shows the same text in the new language.
+  ui.fileStatus.textContent = "";
   applyTexts();
-  if (!ui.card.hidden) makeCard();
+  if (!ui.card.hidden) makeCard(false);
 });
 
 ui.file.addEventListener("change", () => {
@@ -261,9 +394,12 @@ ui.file.addEventListener("change", () => {
   if (file) void loadFile(file);
 });
 
-ui.make.addEventListener("click", makeCard);
-for (const input of [ui.target, ui.runShare, ui.runFade]) input.addEventListener("input", hideCard);
-ui.weightList.addEventListener("input", hideCard);
+ui.make.addEventListener("click", () => makeCard(true));
+ui.target.addEventListener("input", () => {
+  state.targetTouched = true;
+});
+for (const input of [ui.target, ui.runShare, ui.runFade]) input.addEventListener("input", updatePlan);
+ui.weightList.addEventListener("input", updatePlan);
 
 buildWeightRows();
 applyTexts();

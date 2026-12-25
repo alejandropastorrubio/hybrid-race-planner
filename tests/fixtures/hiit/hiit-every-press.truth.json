@@ -1,0 +1,150 @@
+{
+  "scenario": "hiit-every-press",
+  "description": "Synthetic file from scripts/make-hiit-file.ts. HIIT mode, every press made.",
+  "seed": 587950614,
+  "startTime": "2026-03-07T09:00:00Z",
+  "totalSeconds": 3991,
+  "segments": [
+    {
+      "kind": "run",
+      "index": 1,
+      "start": 0,
+      "end": 278,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 1,
+      "start": 278,
+      "end": 551,
+      "metres": 0,
+      "station": "ski erg"
+    },
+    {
+      "kind": "run",
+      "index": 2,
+      "start": 551,
+      "end": 833,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 2,
+      "start": 833,
+      "end": 978,
+      "metres": 50,
+      "station": "sled push"
+    },
+    {
+      "kind": "run",
+      "index": 3,
+      "start": 978,
+      "end": 1264,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 3,
+      "start": 1264,
+      "end": 1464,
+      "metres": 50,
+      "station": "sled pull"
+    },
+    {
+      "kind": "run",
+      "index": 4,
+      "start": 1464,
+      "end": 1753,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 4,
+      "start": 1753,
+      "end": 1951,
+      "metres": 80,
+      "station": "burpee broad jumps"
+    },
+    {
+      "kind": "run",
+      "index": 5,
+      "start": 1951,
+      "end": 2244,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 5,
+      "start": 2244,
+      "end": 2520,
+      "metres": 0,
+      "station": "rowing"
+    },
+    {
+      "kind": "run",
+      "index": 6,
+      "start": 2520,
+      "end": 2815,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 6,
+      "start": 2815,
+      "end": 2920,
+      "metres": 200,
+      "station": "farmers carry"
+    },
+    {
+      "kind": "run",
+      "index": 7,
+      "start": 2920,
+      "end": 3221,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 7,
+      "start": 3221,
+      "end": 3420,
+      "metres": 100,
+      "station": "sandbag lunges"
+    },
+    {
+      "kind": "run",
+      "index": 8,
+      "start": 3420,
+      "end": 3720,
+      "metres": 1000
+    },
+    {
+      "kind": "station",
+      "index": 8,
+      "start": 3720,
+      "end": 3991,
+      "metres": 0,
+      "station": "wall balls"
+    }
+  ],
+  "presses": [
+    0,
+    279.219,
+    553.992,
+    834.343,
+    980.155,
+    1264.602,
+    1466.317,
+    1755.532,
+    1953.209,
+    2246.475,
+    2520.016,
+    2817.197,
+    2922.787,
+    3222.444,
+    3421.948,
+    3720.869,
+    3991
+  ],
+  "missedPressAfter": [],
+  "extraPressIn": []
+}

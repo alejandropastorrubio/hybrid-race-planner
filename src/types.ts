@@ -68,9 +68,30 @@ export interface Plan {
   assumptions: Record<string, number>;
 }
 
-/** Thrown by a parser when a file cannot be read. The message is shown to the user. */
+/** Why a file cannot be read. `src/i18n/parse-errors.ts` has the text for each code. */
+export type ParseErrorCode =
+  | "empty"
+  | "wrong-format"
+  | "damaged"
+  | "incomplete"
+  | "not-an-activity"
+  | "no-samples"
+  | "no-position"
+  | "no-time"
+  | "bad-time";
+
+/**
+ * Thrown by a parser when a file cannot be read. The page shows the text for
+ * `code` in the user's language. `message` is the detail in English, for
+ * developers and tests, and is never shown.
+ */
 export class ParseError extends Error {
-  constructor(message: string) {
+  constructor(
+    readonly code: ParseErrorCode,
+    message: string,
+    /** Values for the text: the file format, and the number of the point. */
+    readonly params: { format: "FIT" | "TCX" | "GPX"; n?: number },
+  ) {
     super(message);
     this.name = "ParseError";
   }

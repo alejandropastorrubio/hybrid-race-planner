@@ -52,6 +52,16 @@ export function readXmlText(file: ArrayBuffer): string {
   }
 }
 
+/** True when the text has an opening tag with this local name, even if the rest is broken. */
+export function hasOpeningTag(text: string, name: string): boolean {
+  return new RegExp(`<([\\w.-]+:)?${name}[\\s>]`).test(text);
+}
+
+/** The same for a file that cannot be read as text. Tags are plain ASCII, so Latin-1 finds them. */
+export function hasOpeningTagInBytes(file: ArrayBuffer, name: string): boolean {
+  return hasOpeningTag(new TextDecoder("latin1").decode(file), name);
+}
+
 const NAMED_ENTITIES: Record<string, string> = {
   lt: "<",
   gt: ">",

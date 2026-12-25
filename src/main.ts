@@ -15,7 +15,8 @@ import {
   type RaceReading,
 } from "./app/session";
 import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
-import { LANGUAGES, pickLanguage, t, type Language, type MessageKey } from "./i18n";
+import { LANGUAGES, pickLanguage, t, type Language, type MessageKey, type Params } from "./i18n";
+import { PARSE_ERROR_TEXT } from "./i18n/parse-errors";
 import { ParseError, raceOrder, SEGMENTS_PER_KIND } from "./types";
 
 const LANGUAGE_KEY = "language";
@@ -109,19 +110,19 @@ function applyTexts(): void {
   // Errors already shown are written again in the new language.
   for (const node of [ui.fileError, ui.splitsError, ui.planError]) {
     const key = node.dataset.key as MessageKey | undefined;
-    node.textContent = key ? t(language, key, { reason: node.dataset.reason ?? "" }) : "";
+    node.textContent = key ? t(language, key, JSON.parse(node.dataset.params ?? "{}") as Params) : "";
   }
 }
 
-function showError(node: HTMLElement, key: MessageKey | null, reason = ""): void {
+function showError(node: HTMLElement, key: MessageKey | null, params: Params = {}): void {
   if (key) {
     node.dataset.key = key;
-    node.dataset.reason = reason;
+    node.dataset.params = JSON.stringify(params);
   } else {
     delete node.dataset.key;
-    delete node.dataset.reason;
+    delete node.dataset.params;
   }
-  node.textContent = key ? t(state.language, key, { reason }) : "";
+  node.textContent = key ? t(state.language, key, params) : "";
 }
 
 /** How the times were found, what the file lacked and the pieces to copy from. */
@@ -300,7 +301,7 @@ async function loadFile(file: File): Promise<void> {
   try {
     reading = readRace(readActivity(format, buffer), format);
   } catch (error) {
-    if (error instanceof ParseError) return failLoad("errorReadFailed", error.message);
+    if (error instanceof ParseError) return failLoad(PARSE_ERROR_TEXT[error.code], error.params);
     throw error;
   }
 
@@ -319,8 +320,8 @@ async function loadFile(file: File): Promise<void> {
   ui.fileStatus.textContent = texts.map((key) => t(state.language, key)).join(" ");
 }
 
-function failLoad(key: MessageKey, reason = ""): void {
-  showError(ui.fileError, key, reason);
+function failLoad(key: MessageKey, params: Params = {}): void {
+  showError(ui.fileError, key, params);
   ui.splits.hidden = true;
   ui.plan.hidden = true;
 }

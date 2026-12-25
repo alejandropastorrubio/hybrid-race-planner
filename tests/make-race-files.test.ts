@@ -123,6 +123,16 @@ describe.each(SCENARIOS.map((scenario, position) => ({ scenario, position })))("
     }
   });
 
+  it("moves between samples no further than the recorded distance, give or take the GPS noise", () => {
+    const metresPerDegree = 111_320;
+    sim.samples.slice(1).forEach((s, i) => {
+      const previous = sim.samples[i]!;
+      const north = (s.latitude - previous.latitude) * metresPerDegree;
+      const east = (s.longitude - previous.longitude) * metresPerDegree * Math.cos((s.latitude * Math.PI) / 180);
+      expect(Math.hypot(north, east) - (s.metres - previous.metres), `at ${s.time} s`).toBeLessThan(20);
+    });
+  });
+
   it("writes true splits that match the simulation", () => {
     const truth = JSON.parse(files.get(`${scenario.id}.truth.json`)!);
     expect(truth.segments).toEqual(sim.segments);

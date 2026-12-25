@@ -59,7 +59,7 @@ Each parser is tested on a small handwritten file of its own, so none waits for 
   Done when: a synthetic file goes all the way to a card, and no request leaves the browser after the page loads.
 - [x] **H12. Mobile and accessibility pass.**
   Needs: H11, H17, H23, H24. Files: `index.html`, `src/main.ts`, `src/style.css`, `scripts/check-page.ts`.
-  Done when: it works with a keyboard and a screen reader at 375 pixels wide, with the checks listed in the journal.
+  Done when: it works with a keyboard and a screen reader at 375 pixels wide, with the checks listed in the journal. Checked with the accessibility tree of Chrome and axe-core; a real screen reader is part of H26.
 - [x] **H13. Write-up** for the README with screenshots made from synthetic data.
   Needs: H12, H21, H22, H23, H24. Files: `README.md`, `docs/images/`.
 

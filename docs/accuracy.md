@@ -2,7 +2,7 @@
 
 The [README](../README.md) is the short version.
 
-Measured on synthetic files only (`scripts/make-race-files.ts`), so these numbers say the method works on data shaped like our assumptions, not on real watches.
+Measured on synthetic files only, so these numbers say the method works on data shaped like our assumptions, not on real watches.
 
 Without laps, from pace (`npx vitest run tests/splits-pace.test.ts --reporter=verbose`). Error of the 17 boundaries against the true splits:
 
@@ -40,7 +40,7 @@ Some watch modes record no distance, so there only the times can say which piece
 | 1 missed and 1 extra in the middle of a lap | 16 / 13 | 30 / 29 |
 | 1 missed and 1 pressed twice | 0 / 1 | 9 / 13 |
 
-No wrong file was marked confident, and a file without distance never is, right or wrong. No result had a run under two minutes; when no other line-up is possible, the run gets a warning.
+No wrong file was marked confident here. With other files it can happen, though rarely: an extra press close to a missed one can pass for it. A file without distance is never marked confident, right or wrong. No result had a run under two minutes; when no other line-up is possible, the run gets a warning.
 
 Most wrong files, 44 of 50 with distance and 99 of 124 without, have the wrong start or end of the race. These cases look the same in the file, so the method picks the likelier one and can be wrong:
 
@@ -52,4 +52,4 @@ How likely a missed or an extra press is, and how much the runs of one athlete d
 
 ## Test data
 
-There is no external data. Every test file is synthetic and written by `npm run fixtures` (`scripts/make-race-files.ts` and `scripts/make-hiit-file.ts`); the same seed gives the same bytes. Station movement distances in that script are assumptions, not taken from a rulebook.
+There is no external data. Every test file is synthetic and written by `npm run fixtures` (`scripts/make-race-files.ts` and `scripts/make-hiit-file.ts`); the same seed gives the same bytes. Station movement distances in `make-race-files.ts` and the short rests in `make-hiit-file.ts` are assumptions, not taken from a rulebook.

@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, resolve } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
@@ -26,7 +26,7 @@ const { values: options } = parseArgs({
 
 const root = resolve(import.meta.dirname, "..");
 const dist = join(root, "dist");
-const fixtures = join(root, "tests", "fixtures", "synthetic");
+const fixtures = join(root, "tests", "fixtures");
 if (!existsSync(join(dist, "index.html"))) throw new Error("Run npm run build first.");
 
 const TYPES: Record<string, string> = {
@@ -140,6 +140,7 @@ async function startChrome(): Promise<{ stop: () => void; port: number }> {
 }
 
 interface Case {
+  /** Path under tests/fixtures, or only a name when `content` is given. */
   file: string;
   expect: "card" | "errorUnknownFormat";
   /** The file's text when it is not one of the committed fixtures. */
@@ -165,11 +166,13 @@ const NO_LAPS_NO_DISTANCE = {
 };
 
 const CASES: Case[] = [
-  { file: "race-fast.laps.tcx", expect: "card" },
-  { file: "race-steady.nolaps.tcx", expect: "card" },
-  { file: "simulation.gpx", expect: "card" },
+  { file: "synthetic/race-fast.laps.tcx", expect: "card" },
+  { file: "synthetic/race-steady.nolaps.tcx", expect: "card" },
+  { file: "synthetic/simulation.gpx", expect: "card" },
+  { file: "hiit/hiit-every-press.fit", expect: "card", says: NO_LAPS_NO_DISTANCE },
+  { file: "hiit/hiit-missed-and-extra.fit", expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
   { file: "no-race.tcx", content: NO_RACE, expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
-  { file: "race-fast.truth.json", expect: "errorUnknownFormat" },
+  { file: "synthetic/race-fast.truth.json", expect: "errorUnknownFormat" },
 ];
 
 /** Sets a field as a user would, so the page sees the change. */
@@ -251,7 +254,7 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   if (options.screenshots) {
     mkdirSync(options.screenshots, { recursive: true });
     const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: true, format: "png" });
-    writeFileSync(join(options.screenshots, `${test.file}.png`), Buffer.from(shot.data, "base64"));
+    writeFileSync(join(options.screenshots, `${basename(test.file)}.png`), Buffer.from(shot.data, "base64"));
   }
 
   const requests = page.events

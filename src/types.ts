@@ -29,6 +29,11 @@ export interface Activity {
   points: Point[];
   /** Laps sorted by start time. Empty when the file has none. */
   laps: Lap[];
+  /**
+   * "sets" when the file had no usable laps and these come from the sets and
+   * splits of the watch's HIIT mode. Absent when they are the file's own laps.
+   */
+  lapSource?: "sets";
 }
 
 export type SegmentKind = "run" | "station";

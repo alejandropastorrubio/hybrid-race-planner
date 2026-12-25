@@ -195,6 +195,20 @@ describe("drawCard", () => {
     expect(texts).toContain(t(language, "behindPlan", { time: formatDuration(model.diffSeconds) }));
   });
 
+  it.each([
+    ["es", "Carreras + transición"],
+    ["ca", "Carreres + transició"],
+    ["en", "Runs + transition"],
+  ] as const)("in %s, heads the runs with %j, because they hold the walk to the next station", (language, heading) => {
+    const ctx = recordingCanvas();
+    drawCard(ctx, model, language);
+    const at = (value: string) => ctx.drawn.find((d) => d.text === value)!;
+    const firstRun = ctx.drawn.filter((d) => d.text === t(language, "segmentRun", { n: 1 })).at(-1)!;
+    expect(at(heading).left).toBe(firstRun.left);
+    expect(at(heading).bottom).toBeLessThan(firstRun.top);
+    expect(at(t(language, "stationsColumn")).top).toBe(at(heading).top);
+  });
+
   it("says when the race was on plan", () => {
     const ctx = recordingCanvas();
     const onPlan = cardModel(segmentsFrom(PLAN.targets.map((x) => x.seconds)), PLAN);

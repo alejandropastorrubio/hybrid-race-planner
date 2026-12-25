@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "fixtures": "node --experimental-strip-types scripts/make-race-files.ts"
+    "fixtures": "node --experimental-strip-types scripts/make-race-files.ts && node --experimental-strip-types scripts/make-hiit-file.ts"
   },
   "engines": {
     "node": ">=22.12.0"

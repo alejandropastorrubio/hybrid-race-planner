@@ -14,6 +14,9 @@
 
 import { ParseError, type Activity, type Lap, type Point } from "../types";
 
+/** For the text of an error. */
+const FIT = { format: "FIT" } as const;
+
 /** Seconds between the Unix epoch and the FIT epoch, 1989-12-31T00:00:00Z. */
 export const FIT_EPOCH_OFFSET_S = 631_065_600;
 
@@ -195,10 +198,14 @@ export function parseFit(file: ArrayBuffer): Activity {
   const { records, fileType } = decoded;
 
   if (fileType !== undefined && fileType !== FILE_TYPE_ACTIVITY) {
-    throw new ParseError("This FIT file is not a recorded activity. It may be a course, a workout or settings.");
+    throw new ParseError(
+      "not-an-activity",
+      "This FIT file is not a recorded activity. It may be a course, a workout or settings.",
+      FIT,
+    );
   }
   if (records.length === 0) {
-    throw new ParseError("This FIT file has no recorded samples.");
+    throw new ParseError("no-samples", "This FIT file has no recorded samples.", FIT);
   }
 
   records.sort((a, b) => a.timestamp - b.timestamp);
@@ -263,17 +270,19 @@ function lapsFromMarks(marked: Lap[], first: number, last: number): Lap[] {
 
 /** Decodes the FIT file that starts at `start`. Returns the offset just after it. */
 function decodeOne(bytes: Uint8Array, view: DataView, start: number, decoded: Decoded): number {
-  const damaged = (what: string) => new ParseError(`This FIT file is damaged: ${what}.`);
+  const damaged = (what: string) => new ParseError("damaged", `This FIT file is damaged: ${what}.`, FIT);
 
   if (bytes.length - start < 12) {
     throw start === 0
-      ? new ParseError("This file is not a FIT file: it is too short.")
+      ? new ParseError(bytes.length === 0 ? "empty" : "wrong-format", "This file is not a FIT file: it is too short.", FIT)
       : damaged("there are extra bytes at the end");
   }
   const headerSize = bytes[start]!;
   const signature = String.fromCharCode(...bytes.subarray(start + 8, start + 12));
   if ((headerSize !== 12 && headerSize !== 14) || signature !== ".FIT") {
-    throw start === 0 ? new ParseError("This file is not a FIT file.") : damaged("there are extra bytes at the end");
+    throw start === 0
+      ? new ParseError(signature === ".FIT" ? "damaged" : "wrong-format", "This file is not a FIT file.", FIT)
+      : damaged("there are extra bytes at the end");
   }
   if (headerSize === 14 && bytes.length - start >= 14) {
     const headerCrc = view.getUint16(start + 12, true);
@@ -285,7 +294,7 @@ function decodeOne(bytes: Uint8Array, view: DataView, start: number, decoded: De
   const dataStart = start + headerSize;
   const dataEnd = dataStart + dataSize;
   if (dataEnd + 2 > bytes.length) {
-    throw new ParseError("This FIT file is incomplete: it ends before all its data.");
+    throw new ParseError("incomplete", "This FIT file is incomplete: it ends before all its data.", FIT);
   }
   const fileCrc = view.getUint16(dataEnd, true);
   if (fileCrc !== fitCrc(bytes.subarray(start, dataEnd))) {

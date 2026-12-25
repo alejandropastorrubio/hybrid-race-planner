@@ -4,7 +4,20 @@
 // to be found from pace (H7).
 
 import { ParseError, type Activity, type Point } from "../types";
-import { XmlError, descendantsNamed, localName, parseXml, readXmlText, textAt, type XmlElement } from "./xml";
+import {
+  XmlError,
+  descendantsNamed,
+  hasOpeningTag,
+  hasOpeningTagInBytes,
+  localName,
+  parseXml,
+  readXmlText,
+  textAt,
+  type XmlElement,
+} from "./xml";
+
+/** For the text of an error. */
+const GPX = { format: "GPX" } as const;
 
 /** Mean radius of the Earth in metres (IUGG). */
 export const EARTH_RADIUS_M = 6_371_008.8;
@@ -32,7 +45,8 @@ function readRoot(file: ArrayBuffer): XmlElement {
     text = readXmlText(file);
   } catch (error) {
     if (error instanceof XmlError) {
-      throw new ParseError("This file is not a GPX file: it is not readable text.");
+      const code = hasOpeningTagInBytes(file, "gpx") ? "damaged" : "wrong-format";
+      throw new ParseError(code, "This file is not a GPX file: it is not readable text.", GPX);
     }
     throw error;
   }
@@ -41,13 +55,15 @@ function readRoot(file: ArrayBuffer): XmlElement {
     root = parseXml(text);
   } catch (error) {
     if (!(error instanceof XmlError)) throw error;
-    if (!/<([\w.-]+:)?gpx[\s>]/.test(text)) throw new ParseError("This file is not a GPX file.");
-    if (error.truncated) {
-      throw new ParseError("This GPX file is incomplete: it ends before the closing </gpx>.");
+    if (!hasOpeningTag(text, "gpx")) {
+      throw new ParseError(text.trim() === "" ? "empty" : "wrong-format", "This file is not a GPX file.", GPX);
     }
-    throw new ParseError(`This GPX file is damaged and cannot be read. ${error.message}`);
+    if (error.truncated) {
+      throw new ParseError("incomplete", "This GPX file is incomplete: it ends before the closing </gpx>.", GPX);
+    }
+    throw new ParseError("damaged", `This GPX file is damaged and cannot be read. ${error.message}`, GPX);
   }
-  if (localName(root) !== "gpx") throw new ParseError("This file is not a GPX file.");
+  if (localName(root) !== "gpx") throw new ParseError("wrong-format", "This file is not a GPX file.", GPX);
   return root;
 }
 
@@ -69,17 +85,22 @@ function readTrackPoint(element: XmlElement, number: number): RawPoint {
   const latitude = readDegrees(element.attributes.lat, 90);
   const longitude = readDegrees(element.attributes.lon, 180);
   if (latitude === undefined || longitude === undefined) {
-    throw new ParseError(`Track point ${number} of this GPX file has no valid position.`);
+    throw new ParseError("no-position", `Track point ${number} of this GPX file has no valid position.`, {
+      ...GPX,
+      n: number,
+    });
   }
   const time = textAt(element, "time");
   if (!time) {
     throw new ParseError(
+      "no-time",
       `Track point ${number} of this GPX file has no time. A recorded activity is needed, not a planned route.`,
+      GPX,
     );
   }
   const epochMs = Date.parse(time);
   if (Number.isNaN(epochMs)) {
-    throw new ParseError(`Track point ${number} of this GPX file has a time that cannot be read.`);
+    throw new ParseError("bad-time", `Track point ${number} of this GPX file has a time that cannot be read.`, GPX);
   }
   const point: RawPoint = { epochMs, latitude, longitude };
   // The heart rate sits in an extension, at a depth that depends on the watch.
@@ -91,7 +112,7 @@ function readTrackPoint(element: XmlElement, number: number): RawPoint {
 /** Reads a GPX file into an Activity. Throws a ParseError when it cannot. */
 export function parseGpx(file: ArrayBuffer): Activity {
   const raw = descendantsNamed(readRoot(file), "trkpt").map((element, i) => readTrackPoint(element, i + 1));
-  if (raw.length === 0) throw new ParseError("This GPX file has no track points.");
+  if (raw.length === 0) throw new ParseError("no-samples", "This GPX file has no track points.", GPX);
 
   // Watches write points in order, but a stable sort costs little and keeps
   // the promise that points are sorted by time.

@@ -165,10 +165,16 @@ const NO_LAPS_NO_DISTANCE = {
   en: ["The watch recorded no laps.", "The watch recorded no distance.", "choose a mode on the watch that saves laps"],
 };
 
+const GPX_WITHOUT_LAPS = {
+  es: ["Un archivo GPX no guarda las vueltas", "FIT o TCX"],
+  ca: ["Un fitxer GPX no desa les voltes", "FIT o TCX"],
+  en: ["A GPX file does not keep the laps", "FIT or TCX"],
+};
+
 const CASES: Case[] = [
   { file: "synthetic/race-fast.laps.tcx", expect: "card" },
   { file: "synthetic/race-steady.nolaps.tcx", expect: "card" },
-  { file: "synthetic/simulation.gpx", expect: "card" },
+  { file: "synthetic/simulation.gpx", expect: "card", says: GPX_WITHOUT_LAPS },
   { file: "hiit/hiit-every-press.fit", expect: "card", says: NO_LAPS_NO_DISTANCE },
   { file: "hiit/hiit-missed-and-extra.fit", expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
   { file: "no-race.tcx", content: NO_RACE, expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },

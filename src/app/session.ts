@@ -123,27 +123,28 @@ export interface RaceReading {
   check: number[];
   /** The pieces between presses, to copy from. Empty when confident or when there is only one. */
   marks: Lap[];
-  /** True when another mode on the watch would have given a better file. */
-  suggestLapMode: boolean;
+  /** What to do next time, when a better file was possible. */
+  tip: MessageKey | null;
 }
 
 /**
  * Reads the race from an activity. When no race is found, or the result is a
  * guess, it says what the file lacked, so the user can finish by hand.
  */
-export function readRace(activity: Activity): RaceReading {
+export function readRace(activity: Activity, format: FileFormat): RaceReading {
   const found = findSplits(activity);
   const base = found
     ? { start: found.segments[0]?.start ?? 0, seconds: durations(found.segments), method: found.method }
     : { start: 0, seconds: raceOrder().map(() => null), method: "hand" as const };
   if (found?.confident) {
-    return { ...base, confident: true, reasons: [], check: [], marks: [], suggestLapMode: false };
+    return { ...base, confident: true, reasons: [], check: [], marks: [], tip: null };
   }
   // One lap is only the whole recording: nobody pressed the button.
   const noLaps = activity.lapSource === "sets" || activity.laps.length <= 1;
   const noDistance = !hasDistance(activity);
   const reasons: MessageKey[] = [];
-  if (noLaps) reasons.push("reasonNoLaps");
+  // GPX has no place for laps, so their absence says nothing about the watch.
+  if (noLaps) reasons.push(format === "gpx" ? "reasonGpxNoLaps" : "reasonNoLaps");
   if (noDistance) reasons.push("reasonNoDistance");
   if (!found && !noLaps) reasons.push("reasonFewLaps");
   return {
@@ -152,7 +153,7 @@ export function readRace(activity: Activity): RaceReading {
     reasons: [...reasons, ...(found?.reasons ?? [])],
     check: found?.check ?? [],
     marks: activity.laps.length > 1 ? activity.laps : [],
-    suggestLapMode: noLaps || noDistance,
+    tip: format === "gpx" ? "tipOtherFormat" : noLaps || noDistance ? "tipLapMode" : null,
   };
 }
 

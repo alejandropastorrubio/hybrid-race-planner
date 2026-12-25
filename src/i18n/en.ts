@@ -14,6 +14,7 @@ export const en = {
   splitsByHand: "No race of 8 runs and 8 stations was found in this file. You can type the 16 times by hand, as minutes:seconds.",
   reasonsTitle: "What was missing or looks wrong",
   reasonNoLaps: "The watch recorded no laps.",
+  reasonGpxNoLaps: "A GPX file does not keep the laps, even if you pressed the button.",
   reasonNoDistance: "The watch recorded no distance.",
   reasonFewLaps: "The laps in the file do not fit a race of 8 runs and 8 stations.",
   reasonMissedPress: "A button press seems to be missing.",
@@ -22,6 +23,7 @@ export const en = {
   checkFirst: "Check these times first: {segments}.",
   tipLapMode:
     "Next time, choose a mode on the watch that saves laps and distance, such as running, and press the lap button when you enter and when you leave each station.",
+  tipOtherFormat: "If your watch or its app can export the same activity as FIT or TCX, load that file: it keeps the laps.",
   marksTitle: "Pieces between button presses in the file",
   marksNote: "Use them to fill in or correct the times.",
   markNumber: "Piece",

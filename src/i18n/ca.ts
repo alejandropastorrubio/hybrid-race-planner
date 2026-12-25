@@ -16,6 +16,7 @@ export const ca: Record<MessageKey, string> = {
     "No s'ha trobat en aquest fitxer una cursa de 8 trams corrent i 8 estacions. Pots escriure els 16 temps a mà, com a minuts:segons.",
   reasonsTitle: "Què hi faltava o no quadra",
   reasonNoLaps: "El rellotge no va desar voltes.",
+  reasonGpxNoLaps: "Un fitxer GPX no desa les voltes, encara que premessis el botó.",
   reasonNoDistance: "El rellotge no va desar la distància.",
   reasonFewLaps: "Les voltes del fitxer no encaixen amb una cursa de 8 trams corrent i 8 estacions.",
   reasonMissedPress: "Sembla que hi falta una pulsació del botó.",
@@ -24,6 +25,7 @@ export const ca: Record<MessageKey, string> = {
   checkFirst: "Revisa primer aquests temps: {segments}.",
   tipLapMode:
     "La pròxima vegada, tria al rellotge un mode que desi voltes i distància, com el de córrer, i prem el botó de volta en entrar i en sortir de cada estació.",
+  tipOtherFormat: "Si el teu rellotge o la seva aplicació poden exportar la mateixa activitat en FIT o TCX, carrega aquell fitxer: desa les voltes.",
   marksTitle: "Trams entre pulsacions al fitxer",
   marksNote: "Fes-los servir per omplir o corregir els temps.",
   markNumber: "Tram",

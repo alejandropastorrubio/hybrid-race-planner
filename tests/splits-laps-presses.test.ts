@@ -4,6 +4,7 @@
 //
 //   PRESS_FILES=50 npx vitest run tests/splits-laps-presses.test.ts --silent=false
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SEED,
@@ -14,6 +15,7 @@ import {
   type Scenario,
   type Simulation,
 } from "../scripts/make-race-files";
+import { parseFit } from "../src/parsers/fit";
 import { IMPOSSIBLE_RUN_SECONDS } from "../src/splits/lap-times";
 import { splitsFromLaps, type LapSplits } from "../src/splits/laps";
 import { raceOrder, type Activity, type Lap } from "../src/types";
@@ -248,6 +250,16 @@ describe("laps without distance", () => {
     const result = splitTimes(...laps);
     expect(result.warnings.map((w) => w.code)).toEqual(["no-distance", "missed-lap-press", "extra-lap-press"]);
     times(result).forEach((s, i) => expect(Math.abs(s - RACE[i]!), `segment ${i + 1}`).toBeLessThan(15));
+  });
+
+  it("finds both presses in a file from the HIIT mode of a watch, which has no laps and no distance", () => {
+    const file = (name: string) => readFileSync(new URL(`./fixtures/hiit/hiit-missed-and-extra${name}`, import.meta.url));
+    const bytes = file(".fit");
+    const activity = parseFit(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    const truth: Array<{ end: number }> = JSON.parse(file(".truth.json").toString("utf8")).segments;
+    const result = splitsFromLaps(activity)!;
+    expect(result.warnings.map((w) => w.code)).toEqual(["no-distance", "missed-lap-press", "extra-lap-press"]);
+    result.segments.forEach((s, i) => expect(Math.abs(s.end - truth[i]!.end), `segment ${i + 1}`).toBeLessThan(15));
   });
 
   it("accepts one run that is much slower than the rest", () => {

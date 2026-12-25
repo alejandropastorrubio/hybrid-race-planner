@@ -77,6 +77,8 @@ const CONFIDENT_MISFIT = 0.3;
 const SLOW_RUN_RATIO = 1.2;
 const DEFAULT_RUN_METRES = 1000;
 const MAX_GROUP = 3;
+/** Races settle in two or three searches. The limit keeps a file with many laps that is not a race from taking seconds. */
+const MAX_SEARCHES = 6;
 /** A file with less distance than this in total has no distance to use, in metres. */
 const MIN_TOTAL_METRES = 1000;
 
@@ -132,25 +134,27 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
   // placed. If they leave a run with an unlikely time, the group costs more and
   // the search is repeated, until every group of the choice has been checked.
   const checked = new Set<number>();
-  let lineUp: LineUp;
-  let unchecked: Group[];
-  do {
-    const found = bestLineUp(laps, extraCost);
-    if (!found) return null;
-    lineUp = found;
-    unchecked = found.groups.filter((g) => g.segments > 1 && !checked.has(groupId(g.firstLap, g.laps, g.firstSegment, g.segments)));
-    for (const g of unchecked) {
-      const edges = [laps[g.firstLap]!.start, ...place(g, found.typicalRun), laps[g.firstLap + g.laps - 1]!.end];
-      let cost = extraCost(g.firstLap, g.laps, g.firstSegment, g.segments);
+  let lineUp: LineUp | null = null;
+  for (let search = 1; search <= MAX_SEARCHES; search++) {
+    lineUp = bestLineUp(laps, extraCost);
+    if (!lineUp) return null;
+    let settled = true;
+    for (const g of lineUp.groups) {
+      const id = groupId(g.firstLap, g.laps, g.firstSegment, g.segments);
+      if (g.segments === 1 || checked.has(id)) continue;
+      const edges = [laps[g.firstLap]!.start, ...place(g, lineUp.typicalRun), laps[g.firstLap + g.laps - 1]!.end];
+      let cost = 0;
       for (let i = 0; i < g.segments; i++) {
         const { kind, index } = order[g.firstSegment + i]!;
-        if (kind === "run") cost += unlikelyRunCost(edges[i + 1]! - edges[i]!, index, found.typicalRun);
+        if (kind === "run") cost += unlikelyRunCost(edges[i + 1]! - edges[i]!, index, lineUp.typicalRun);
       }
-      const id = groupId(g.firstLap, g.laps, g.firstSegment, g.segments);
-      extraCosts.set(id, cost);
+      extraCosts.set(id, extraCost(g.firstLap, g.laps, g.firstSegment, g.segments) + cost);
       checked.add(id);
+      settled = false;
     }
-  } while (unchecked.length > 0);
+    if (settled) break;
+  }
+  if (!lineUp) return null;
   const { groups, typicalRun } = lineUp;
 
   const warnings: LapWarning[] = [];

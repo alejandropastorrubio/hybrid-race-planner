@@ -22,8 +22,33 @@ With laps (`npx vitest run tests/splits-laps.test.ts --silent=false`), on 150 si
 | --- | --- | --- |
 | Every lap pressed | 0 | 7.1 s (lap boundaries: 1.9 s) |
 | 1 missed press | 0 | 9.1 s |
-| 2 missed presses | 1 | 10.1 s |
-| 1 extra press | 19 | 7.1 s |
+| 2 missed presses | 0 | 9.2 s |
+| 1 extra press | 14 | 7.2 s |
+
+One of the three scenarios has a missed press of its own, except in the rows with missed presses, so a third of the "1 extra press" files have both.
+
+### Missed and extra presses, with and without distance
+
+Some watch modes record no distance, so there only the times can say which piece is a run. `PRESS_FILES=50 npx vitest run tests/splits-laps-presses.test.ts --silent=false` prints the numbers below, in about half a minute. Each cell is the number of wrong files out of 150. "Scenarios" are the three sets of paces used while the method was written. "Varied" athletes have paces and station times drawn at random around them. Both groups were looked at while the method was written, so neither is a blind test.
+
+| Case | With distance: scenarios / varied | Without distance: scenarios / varied |
+| --- | --- | --- |
+| Every press | 0 / 0 | 0 / 0 |
+| 1 missed | 0 / 1 | 9 / 13 |
+| 1 extra, in the middle of a lap | 11 / 8 | 11 / 10 |
+| 1 extra, button pressed twice | 0 / 0 | 0 / 0 |
+| 1 missed and 1 extra in the middle of a lap | 16 / 13 | 30 / 29 |
+| 1 missed and 1 pressed twice | 0 / 1 | 9 / 13 |
+
+No wrong file was marked confident, and a file without distance never is, right or wrong. No result had a run under two minutes; when no other line-up is possible, the run gets a warning.
+
+Most wrong files, 44 of 50 with distance and 99 of 124 without, have the wrong start or end of the race. These cases look the same in the file, so the method picks the likelier one and can be wrong:
+
+- An extra press during the last station, or a press at the finish followed by standing still. Both leave one lap too many at the end, and neither adds distance.
+- Without distance, a warm-up or cool-down lap, or a run or a station. For example, a warm-up, 16 segments and one missed press leave 16 pieces with likely times. The method then takes the warm-up for run 1.
+- Without distance, a missed press next to a very long station. Either of the two long pieces can be the one that hides the press.
+
+How likely a missed or an extra press is, and how much the runs of one athlete differ, are assumptions written at the top of `src/splits/lap-times.ts`. They were not measured on real athletes.
 
 ## Test data
 

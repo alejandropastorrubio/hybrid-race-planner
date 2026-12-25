@@ -121,7 +121,8 @@ export function segmentLabel(language: Language, row: Pick<CardRow, "kind" | "in
   return t(language, row.kind === "run" ? "segmentRun" : "segmentStation", { n: row.index });
 }
 
-function summary(language: Language, diffSeconds: number): string {
+/** "0:54 behind the plan", in words. */
+export function differenceText(language: Language, diffSeconds: number): string {
   const rounded = Math.round(diffSeconds);
   if (rounded === 0) return t(language, "onPlan");
   const time = formatDuration(rounded);
@@ -197,7 +198,7 @@ export function drawCard(ctx: CardCanvas, model: CardModel, language: Language):
   text(ctx, t(language, "appTitle"), MARGIN, 100, { size: 40, weight: 600, colour: CARD_COLOURS.muted, maxWidth: full });
   text(ctx, t(language, "finishTime"), MARGIN, 190, { size: 40, colour: CARD_COLOURS.muted, maxWidth: full });
   text(ctx, formatDuration(model.finishSeconds), MARGIN, 310, { size: 120, weight: 700, colour: CARD_COLOURS.ink, maxWidth: full });
-  text(ctx, summary(language, model.diffSeconds), MARGIN, 380, {
+  text(ctx, differenceText(language, model.diffSeconds), MARGIN, 380, {
     size: 44,
     weight: 600,
     colour: diffColour(model.diffSeconds),

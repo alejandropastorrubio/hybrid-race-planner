@@ -193,12 +193,12 @@ function pathOf(test: Case): string {
   return path;
 }
 
-async function checkCase(port: number, origin: string, test: Case): Promise<string[]> {
+/** Opens the page at phone size. */
+async function openPage(port: number, origin: string): Promise<Cdp> {
   const target = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json()) as {
     webSocketDebuggerUrl: string;
   };
   const page = await Cdp.open(target.webSocketDebuggerUrl);
-  const problems: string[] = [];
   await page.send("Network.enable");
   await page.send("Page.enable");
   await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
@@ -209,11 +209,20 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   });
   await page.send("Page.navigate", { url: `${origin}/` });
   await page.waitFor("document.readyState === 'complete'", "the page to load");
-  const loaded = page.events.length;
+  return page;
+}
 
+async function setFile(page: Cdp, path: string): Promise<void> {
   const { root: documentRoot } = await page.send<{ root: { nodeId: number } }>("DOM.getDocument");
   const { nodeId } = await page.send<{ nodeId: number }>("DOM.querySelector", { nodeId: documentRoot.nodeId, selector: "#file" });
-  await page.send("DOM.setFileInputFiles", { nodeId, files: [pathOf(test)] });
+  await page.send("DOM.setFileInputFiles", { nodeId, files: [path] });
+}
+
+async function checkCase(port: number, origin: string, test: Case): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const loaded = page.events.length;
+  await setFile(page, pathOf(test));
 
   if (test.expect === "card") {
     await page.waitFor("!document.getElementById('splits').hidden", "the splits");
@@ -253,7 +262,7 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
     // Switching language redraws the card in the new language.
     await page.evaluate(typeInto("#language", "ca", "change"));
     await page.waitFor(
-      "!document.getElementById('card').hidden && document.getElementById('card-image').alt.startsWith('Targeta')",
+      "!document.getElementById('card').hidden && document.getElementById('card-image').alt.startsWith('Targeta amb')",
       "the card in Catalan",
     );
     const width = await page.evaluate<number>("document.documentElement.scrollWidth");
@@ -286,6 +295,83 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   return problems;
 }
 
+interface AxNode {
+  ignored: boolean;
+  role?: { value: string };
+  name?: { value: string };
+  backendDOMNodeId?: number;
+}
+
+/**
+ * Goes from a file to the card with the keyboard only, at 375 px, and reads
+ * what a screen reader would get: the name of each control on the way, the
+ * status after loading and the text of the card.
+ */
+async function checkKeyboard(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const press = async (key: string, code: number, text?: string) => {
+    await page.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code: key, windowsVirtualKeyCode: code, text });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code });
+  };
+  const focused = () => page.evaluate<string>("document.activeElement.id || document.activeElement.tagName");
+  const tabTo = async (id: string, limit: number): Promise<void> => {
+    for (let i = 0; i < limit; i++) {
+      await press("Tab", 9);
+      visited.push(await focused());
+      const ring = await page.evaluate<boolean>(
+        "(() => { const e = document.activeElement; const shown = e.id === 'file' ? e.parentElement : e; return getComputedStyle(shown).outlineStyle !== 'none'; })()",
+      );
+      if (!ring) problems.push(`no focus ring on ${visited.at(-1)}`);
+      if (visited.at(-1) === id) return;
+    }
+    problems.push(`the Tab key does not reach #${id}: ${visited.join(", ")}`);
+  };
+  const visited: string[] = [];
+
+  await page.evaluate(typeInto("#language", "en", "change"));
+  await tabTo("file", 5);
+  // Enter opens the browser's file dialog, which a script cannot use, so the file is set directly.
+  await setFile(page, join(fixtures, "hiit/hiit-every-press.fit"));
+  await page.waitFor("document.getElementById('file-status').textContent.length > 0", "the status");
+  if ((await focused()) !== "file") problems.push(`loading a file moved the focus to ${await focused()}`);
+  await tabTo("split-0", 5);
+  await tabTo("split-15", 16);
+  await tabTo("target", 2);
+  await page.send("Input.insertText", { text: "x" });
+  await tabTo("make", 8);
+  await press("Enter", 13, "\r");
+  if ((await focused()) !== "target") problems.push(`a wrong target moved the focus to ${await focused()}`);
+  await page.evaluate("document.activeElement.select()");
+  await page.send("Input.insertText", { text: "1:05:00" });
+  await tabTo("make", 8);
+  await press("Enter", 13, "\r");
+  await page.waitFor("!document.getElementById('card').hidden", "the card");
+  if ((await focused()) !== "card-title") problems.push(`the card did not get the focus: ${await focused()}`);
+  await press("Tab", 9);
+  if ((await focused()) !== "save") problems.push(`the button after the card is ${await focused()}`);
+
+  const { nodes } = await page.send<{ nodes: AxNode[] }>("Accessibility.getFullAXTree");
+  const controls = nodes.filter((n) => !n.ignored && /^(textbox|spinbutton|button|link|combobox|image|DisclosureTriangle)$/.test(n.role?.value ?? ""));
+  for (const node of controls) if (!node.name?.value) problems.push(`a ${node.role?.value} has no name`);
+  const spoken = nodes.filter((n) => !n.ignored).map((n) => `${n.role?.value}: ${n.name?.value ?? ""}`);
+  for (const text of [
+    "button: Load a watch file (FIT, TCX or GPX)",
+    "textbox: Run 1",
+    "textbox: Station 8",
+    "textbox: Target time",
+    "heading: Debrief card",
+    "link: Save the image",
+  ]) {
+    if (!spoken.some((line) => line.startsWith(text))) problems.push(`a screen reader does not get "${text}"`);
+  }
+  if (!spoken.some((line) => /^image: Card with the 16 times\. Finish time \d.*Strongest: .+Weakest: /.test(line))) {
+    problems.push("the card has no text with its result");
+  }
+  page.close();
+  return problems;
+}
+
 const { server, origin } = await serve();
 const chrome = await startChrome();
 let failed = false;
@@ -295,6 +381,9 @@ try {
     console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${test.file} -> ${test.expect}${problems.map((p) => `\n     ${p}`).join("")}`);
     if (problems.length > 0) failed = true;
   }
+  const problems = await checkKeyboard(chrome.port, origin);
+  console.log(`${problems.length === 0 ? "ok  " : "FAIL"} from a file to the card with the keyboard only${problems.map((p) => `\n     ${p}`).join("")}`);
+  if (problems.length > 0) failed = true;
   console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
 } finally {
   chrome.stop();

@@ -9,7 +9,7 @@ import { parseTcx } from "../parsers/tcx";
 import { splitsFromLaps, type LapSplits } from "../splits/laps";
 import { splitsFromPace, type PaceSplits } from "../splits/pace";
 import { PlanError, makePlan } from "../plan";
-import { raceOrder, type Activity, type Lap, type Plan, type Segment, type SegmentKind } from "../types";
+import { SEGMENTS_PER_KIND, raceOrder, type Activity, type Lap, type Plan, type Segment, type SegmentKind } from "../types";
 
 export type FileFormat = "fit" | "tcx" | "gpx";
 
@@ -227,18 +227,22 @@ export interface PlanInputs {
 /** The longest target finish time accepted: 4 hours. */
 export const MAX_TARGET_SECONDS = 4 * 3600;
 
-/** A plan from the user's inputs, or the key of the text that says what to fix. */
-export function planFromInputs(inputs: PlanInputs): { plan: Plan } | { error: MessageKey } {
+/** A field of the plan: one of the inputs, or the weight of a station from 1 to 8. */
+export type PlanField = "target" | "runShare" | "runFade" | number;
+
+/**
+ * A plan from the user's inputs, or the key of the text that says what to fix
+ * and the field to fix it in.
+ */
+export function planFromInputs(inputs: PlanInputs): { plan: Plan } | { error: MessageKey; field: PlanField } {
   const target = parseDuration(inputs.target);
-  if (target === null || target <= 0 || target > MAX_TARGET_SECONDS) return { error: "errorTarget" };
+  if (target === null || target <= 0 || target > MAX_TARGET_SECONDS) return { error: "errorTarget", field: "target" };
   const { runSharePercent, runFadePercent, stationWeights } = inputs;
-  if (
-    !(runSharePercent >= 1 && runSharePercent <= 99) ||
-    !(runFadePercent >= -20 && runFadePercent <= 20) ||
-    stationWeights.length !== 8 ||
-    !stationWeights.every((weight) => Number.isFinite(weight) && weight > 0)
-  ) {
-    return { error: "errorPlan" };
+  if (!(runSharePercent >= 1 && runSharePercent <= 99)) return { error: "errorPlan", field: "runShare" };
+  if (!(runFadePercent >= -20 && runFadePercent <= 20)) return { error: "errorPlan", field: "runFade" };
+  for (let station = 1; station <= SEGMENTS_PER_KIND; station++) {
+    const weight = stationWeights[station - 1];
+    if (weight === undefined || !Number.isFinite(weight) || weight <= 0) return { error: "errorPlan", field: station };
   }
   try {
     const plan = makePlan(target, {
@@ -247,10 +251,11 @@ export function planFromInputs(inputs: PlanInputs): { plan: Plan } | { error: Me
       stationWeights,
     });
     // The card cannot show a target of an hour or more in one segment.
-    if (plan.targets.some((segment) => segment.seconds > MAX_SEGMENT_SECONDS)) return { error: "errorPlan" };
+    const long = plan.targets.find((segment) => segment.seconds > MAX_SEGMENT_SECONDS);
+    if (long) return { error: "errorPlanTooLong", field: long.kind === "run" ? "runShare" : long.index };
     return { plan };
   } catch (error) {
-    if (error instanceof PlanError) return { error: "errorPlan" };
+    if (error instanceof PlanError) return { error: "errorPlan", field: "runShare" };
     throw error;
   }
 }

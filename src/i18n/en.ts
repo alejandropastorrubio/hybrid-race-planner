@@ -6,6 +6,8 @@ export const en = {
   privacyNote: "Your file is read on this device and never uploaded.",
   language: "Language",
   loadFile: "Load a watch file (FIT, TCX or GPX)",
+  chooseFile: "Choose a file",
+  noFile: "No file chosen",
   errorUnknownFormat: "This file type is not supported. Use FIT, TCX or GPX.",
   errorReadFailed: "The file could not be read: {reason}",
   splitsTitle: "Splits",
@@ -59,8 +61,10 @@ export const en = {
   errorDuration: "Write each time as minutes:seconds, under one hour.",
   errorTarget: "Write the target as hours:minutes:seconds, for example 1:25:00.",
   errorPlan: "Check the plan: the share for the runs goes from 1 to 99%, the slowdown from -20 to 20%, and each weight is above 0.",
+  errorPlanTooLong: "This plan gives one segment an hour or more. Use a shorter target or more even weights.",
   stationWeights: "Time of each station compared with the others",
-  cardAlt: "Debrief card with the splits and the difference from the plan",
+  cardTitle: "Debrief card",
+  cardAlt: "Card with the 16 times. Finish time {finish}, {difference}. Strongest: {strongest}. Weakest: {weakest}.",
 } as const;
 
 export type MessageKey = keyof typeof en;

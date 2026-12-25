@@ -34,10 +34,19 @@ body {
   font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+body > header,
 main {
   max-width: 40rem;
   margin: 0 auto;
-  padding: 1rem 1rem 3rem;
+  padding: 0 1rem;
+}
+
+body > header {
+  padding-top: 1rem;
+}
+
+main {
+  padding-bottom: 3rem;
 }
 
 h1 {
@@ -86,10 +95,40 @@ select {
   color: var(--ink);
 }
 
-input[type="file"] {
-  width: 100%;
+.file-control {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
   margin-top: 0.5rem;
-  border-style: dashed;
+  padding: 0.5rem;
+  border: 1px dashed var(--muted);
+  border-radius: 0.5rem;
+}
+
+/* Still there for touch, drag and drop, the keyboard and screen readers. */
+.file-control input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-control .button {
+  width: auto;
+  margin: 0;
+}
+
+.file-control:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#file-name {
+  overflow-wrap: anywhere;
 }
 
 .file-label {
@@ -99,6 +138,11 @@ input[type="file"] {
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Headings take the focus only so that screen readers go on from there. */
+h2:focus {
+  outline: none;
 }
 
 input[aria-invalid="true"] {
@@ -165,7 +209,7 @@ details {
 
 /* Not a flex box: that would hide the triangle that shows it opens. */
 summary {
-  padding: 0.6rem 0;
+  padding: 0.65rem 0;
 }
 
 .total {

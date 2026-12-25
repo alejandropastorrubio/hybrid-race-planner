@@ -7,6 +7,8 @@ export const ca: Record<MessageKey, string> = {
   privacyNote: "El teu fitxer es llegeix en aquest dispositiu i no es puja mai.",
   language: "Idioma",
   loadFile: "Carrega un fitxer del rellotge (FIT, TCX o GPX)",
+  chooseFile: "Tria un fitxer",
+  noFile: "Cap fitxer triat",
   errorUnknownFormat: "Aquest tipus de fitxer no és compatible. Fes servir FIT, TCX o GPX.",
   errorReadFailed: "No s'ha pogut llegir el fitxer: {reason}",
   splitsTitle: "Parcials",
@@ -61,6 +63,8 @@ export const ca: Record<MessageKey, string> = {
   errorDuration: "Escriu cada temps com a minuts:segons, per sota d'una hora.",
   errorTarget: "Escriu l'objectiu com a hores:minuts:segons, per exemple 1:25:00.",
   errorPlan: "Revisa el pla: la part per a les carreres va de l'1 al 99 %, la pèrdua de ritme de -20 a 20 % i cada pes és més gran que 0.",
+  errorPlanTooLong: "Aquest pla dona una hora o més a un segment. Fes servir un objectiu més curt o pesos més semblants.",
   stationWeights: "Temps de cada estació comparat amb les altres",
-  cardAlt: "Targeta de resum amb els parcials i la diferència amb el pla",
+  cardTitle: "Targeta de resum",
+  cardAlt: "Targeta amb els 16 temps. Temps final {finish}, {difference}. Millor: {strongest}. Pitjor: {weakest}.",
 };

@@ -13,25 +13,33 @@
     <title>Hybrid race planner</title>
   </head>
   <body>
+    <header>
+      <h1 data-i18n="appTitle">Hybrid race planner</h1>
+      <p data-i18n="appTagline">Plan and review a race of 8 km of running and 8 workout stations.</p>
+      <p class="note" data-i18n="privacyNote">Your file is read on this device and never uploaded.</p>
+      <p class="language">
+        <label for="language" data-i18n="language">Language</label>
+        <select id="language">
+          <option value="es" lang="es">Español</option>
+          <option value="ca" lang="ca">Català</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </p>
+    </header>
     <main id="app">
-      <header>
-        <h1 data-i18n="appTitle">Hybrid race planner</h1>
-        <p data-i18n="appTagline">Plan and review a race of 8 km of running and 8 workout stations.</p>
-        <p class="note" data-i18n="privacyNote">Your file is read on this device and never uploaded.</p>
-        <p class="language">
-          <label for="language" data-i18n="language">Language</label>
-          <select id="language">
-            <option value="es" lang="es">Español</option>
-            <option value="ca" lang="ca">Català</option>
-            <option value="en" lang="en">English</option>
-          </select>
-        </p>
-      </header>
 
       <section aria-labelledby="file-label">
         <label id="file-label" for="file" class="file-label" data-i18n="loadFile">Load a watch file (FIT, TCX or GPX)</label>
-        <input id="file" type="file" accept=".fit,.tcx,.gpx" aria-describedby="file-error" />
+        <!-- The real control lies unseen over a face of our own, because the browser
+             writes its button in the browser's language, not in the page's. -->
+        <div class="file-control">
+          <input id="file" type="file" accept=".fit,.tcx,.gpx" aria-describedby="file-name file-error" />
+          <span class="button" aria-hidden="true" data-i18n="chooseFile">Choose a file</span>
+          <span id="file-name" data-i18n="noFile">No file chosen</span>
+        </div>
         <p id="file-error" class="error" role="alert"></p>
+        <!-- Tells a screen reader what came out, without moving the focus. -->
+        <p id="file-status" class="visually-hidden" role="status"></p>
       </section>
 
       <section id="splits" aria-labelledby="splits-title" hidden>
@@ -66,7 +74,7 @@
           <legend data-i18n="editSplits">Correct the splits</legend>
           <ol id="split-list" class="rows"></ol>
         </fieldset>
-        <p class="total"><span data-i18n="finishTime">Finish time</span>: <output id="finish" for="split-list"></output></p>
+        <p class="total"><span data-i18n="finishTime">Finish time</span>: <output id="finish" aria-live="off"></output></p>
         <p id="splits-error" class="error" role="alert"></p>
       </section>
 
@@ -104,7 +112,8 @@
         <button id="make" type="button" data-i18n="makeCard">Make the card</button>
       </section>
 
-      <section id="card" hidden>
+      <section id="card" aria-labelledby="card-title" hidden>
+        <h2 id="card-title" tabindex="-1" data-i18n="cardTitle">Debrief card</h2>
         <img id="card-image" alt="" width="1080" height="1350" />
         <a id="save" class="button" download="race-card.png" data-i18n="saveCard">Save the image</a>
       </section>

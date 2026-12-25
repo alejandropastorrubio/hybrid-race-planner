@@ -180,18 +180,18 @@ describe("planFromInputs", () => {
   });
 
   it.each([
-    [{ target: "soon" }, "errorTarget"],
-    [{ target: "0:00" }, "errorTarget"],
-    [{ target: "4:00:01" }, "errorTarget"],
-    [{ runSharePercent: 0 }, "errorPlan"],
-    [{ runSharePercent: Number.NaN }, "errorPlan"],
-    [{ runFadePercent: 25 }, "errorPlan"],
-    [{ stationWeights: [1, 1, 1, 1, 1, 1, 1, 0] }, "errorPlan"],
-    [{ stationWeights: [1, 1, 1] }, "errorPlan"],
+    [{ target: "soon" }, "errorTarget", "target"],
+    [{ target: "0:00" }, "errorTarget", "target"],
+    [{ target: "4:00:01" }, "errorTarget", "target"],
+    [{ runSharePercent: 0 }, "errorPlan", "runShare"],
+    [{ runSharePercent: Number.NaN }, "errorPlan", "runShare"],
+    [{ runFadePercent: 25 }, "errorPlan", "runFade"],
+    [{ stationWeights: [1, 1, 1, 1, 1, 1, 1, 0] }, "errorPlan", 8],
+    [{ stationWeights: [1, 1, 1] }, "errorPlan", 4],
     // Station 1 would get 99% of 4 hours: more than the card can show in one row.
-    [{ target: "4:00:00", runSharePercent: 1, stationWeights: [1000, 1, 1, 1, 1, 1, 1, 1] }, "errorPlan"],
-  ])("rejects %j with %s", (change, error) => {
-    expect(planFromInputs({ ...DEFAULT_INPUTS, ...change })).toEqual({ error });
+    [{ target: "4:00:00", runSharePercent: 1, stationWeights: [1000, 1, 1, 1, 1, 1, 1, 1] }, "errorPlanTooLong", 1],
+  ])("rejects %j with %s, and says which field to fix", (change, error, field) => {
+    expect(planFromInputs({ ...DEFAULT_INPUTS, ...change })).toEqual({ error, field });
   });
 });
 

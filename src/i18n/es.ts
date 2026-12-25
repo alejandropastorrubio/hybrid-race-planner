@@ -7,6 +7,8 @@ export const es: Record<MessageKey, string> = {
   privacyNote: "Tu archivo se lee en este dispositivo y nunca se sube.",
   language: "Idioma",
   loadFile: "Carga un archivo del reloj (FIT, TCX o GPX)",
+  chooseFile: "Elige un archivo",
+  noFile: "Ningún archivo elegido",
   errorUnknownFormat: "Este tipo de archivo no es compatible. Usa FIT, TCX o GPX.",
   errorReadFailed: "No se ha podido leer el archivo: {reason}",
   splitsTitle: "Parciales",
@@ -61,6 +63,8 @@ export const es: Record<MessageKey, string> = {
   errorDuration: "Escribe cada tiempo como minutos:segundos, por debajo de una hora.",
   errorTarget: "Escribe el objetivo como horas:minutos:segundos, por ejemplo 1:25:00.",
   errorPlan: "Revisa el plan: la parte para las carreras va de 1 a 99 %, la pérdida de ritmo de -20 a 20 % y cada peso es mayor que 0.",
+  errorPlanTooLong: "Este plan da una hora o más a un segmento. Usa un objetivo más corto o pesos más parecidos.",
   stationWeights: "Tiempo de cada estación comparado con las demás",
-  cardAlt: "Tarjeta de resumen con los parciales y la diferencia con el plan",
+  cardTitle: "Tarjeta de resumen",
+  cardAlt: "Tarjeta con los 16 tiempos. Tiempo final {finish}, {difference}. Mejor: {strongest}. Peor: {weakest}.",
 };

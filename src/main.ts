@@ -11,9 +11,10 @@ import {
   readRace,
   segmentsFromDurations,
   suggestedTarget,
+  type PlanField,
   type RaceReading,
 } from "./app/session";
-import { cardModel, formatDuration, renderCard, segmentLabel } from "./card";
+import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
 import { LANGUAGES, pickLanguage, t, type Language, type MessageKey } from "./i18n";
 import { ParseError, raceOrder, SEGMENTS_PER_KIND } from "./types";
 
@@ -28,7 +29,9 @@ function element<T extends HTMLElement>(id: string): T {
 const ui = {
   language: element<HTMLSelectElement>("language"),
   file: element<HTMLInputElement>("file"),
+  fileName: element("file-name"),
   fileError: element("file-error"),
+  fileStatus: element("file-status"),
   splits: element("splits"),
   splitsMethod: element("splits-method"),
   splitsDoubts: element("splits-doubts"),
@@ -52,6 +55,7 @@ const ui = {
   planError: element("plan-error"),
   make: element<HTMLButtonElement>("make"),
   card: element("card"),
+  cardTitle: element("card-title"),
   cardImage: element<HTMLImageElement>("card-image"),
   save: element<HTMLAnchorElement>("save"),
 };
@@ -100,7 +104,8 @@ function applyTexts(): void {
     label.textContent = t(language, "assumptionStationWeight", { n: Number(label.dataset.weight) });
   }
   if (state.reading) showReading(state.reading);
-  ui.cardImage.alt = t(language, "cardAlt");
+  const file = ui.file.files?.[0];
+  if (file) ui.fileName.textContent = file.name;
   // Errors already shown are written again in the new language.
   for (const node of [ui.fileError, ui.splitsError, ui.planError]) {
     const key = node.dataset.key as MessageKey | undefined;
@@ -219,6 +224,7 @@ function updateFinish(): void {
   const { seconds, invalid } = readDurations(false);
   const finish = invalid.length === 0 ? seconds.reduce<number>((a, b) => a + (b ?? 0), 0) : null;
   ui.finish.value = finish === null ? "\u2013" : formatDuration(finish);
+  if (finish !== null) showError(ui.splitsError, null);
   if (finish !== null && !state.targetTouched) ui.target.value = formatDuration(suggestedTarget(finish));
   updatePlan();
 }
@@ -237,6 +243,7 @@ function readPlan(): ReturnType<typeof planFromInputs> {
 /** Shows the 16 targets for the plan as it is typed, and drops a card made from an older plan. */
 function updatePlan(): void {
   hideCard();
+  showPlanError(null);
   const result = readPlan();
   // Half-typed values are not an error yet: the message comes with the button.
   ui.targets.hidden = "error" in result;
@@ -259,10 +266,31 @@ function updatePlan(): void {
   );
 }
 
+function planInput(field: PlanField): HTMLInputElement {
+  if (field === "target") return ui.target;
+  if (field === "runShare") return ui.runShare;
+  if (field === "runFade") return ui.runFade;
+  return element<HTMLInputElement>(`weight-${field}`);
+}
+
+/** Writes the error and marks its field, or clears both with null. */
+function showPlanError(problem: { error: MessageKey; field: PlanField } | null): void {
+  for (const input of ui.plan.querySelectorAll("input")) input.removeAttribute("aria-invalid");
+  showError(ui.planError, problem?.error ?? null);
+  if (!problem) return;
+  const input = planInput(problem.field);
+  input.setAttribute("aria-invalid", "true");
+  // The weights are folded away, and a hidden field cannot take the focus.
+  const fold = input.closest("details");
+  if (fold) fold.open = true;
+  input.focus();
+}
+
 // Loading
 
 async function loadFile(file: File): Promise<void> {
   showError(ui.fileError, null);
+  ui.fileStatus.textContent = "";
   hideCard();
   const buffer = await file.arrayBuffer();
   const format = detectFormat(file.name, buffer);
@@ -281,11 +309,13 @@ async function loadFile(file: File): Promise<void> {
   ui.marks.open = reading.method === "hand";
   ui.target.value = "";
   showError(ui.splitsError, null);
-  showError(ui.planError, null);
   ui.splits.hidden = false;
   ui.plan.hidden = false;
   applyTexts();
   updateFinish();
+  const texts: MessageKey[] = [METHOD_TEXT[reading.method]];
+  if (!reading.confident && reading.method !== "hand") texts.push("splitsUnsure");
+  ui.fileStatus.textContent = texts.map((key) => t(state.language, key)).join(" ");
 }
 
 function failLoad(key: MessageKey, reason = ""): void {
@@ -302,7 +332,8 @@ function hideCard(): void {
   state.cardUrl = null;
 }
 
-function makeCard(): void {
+/** Makes the card, and goes to it unless it is only drawn again in another language. */
+function makeCard(goToCard: boolean): void {
   const { seconds, invalid } = readDurations(true);
   if (invalid.length > 0) {
     showError(ui.splitsError, "errorDuration");
@@ -313,14 +344,14 @@ function makeCard(): void {
 
   const result = readPlan();
   if ("error" in result) {
-    showError(ui.planError, result.error);
-    (result.error === "errorTarget" ? ui.target : ui.runShare).focus();
+    showPlanError(result);
     return;
   }
-  showError(ui.planError, null);
+  showPlanError(null);
 
   const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds as number[]);
-  const canvas = renderCard(cardModel(segments, result.plan), state.language);
+  const model = cardModel(segments, result.plan);
+  const canvas = renderCard(model, state.language);
   canvas.toBlob((blob) => {
     if (!blob) return;
     hideCard();
@@ -328,7 +359,16 @@ function makeCard(): void {
     ui.cardImage.src = state.cardUrl;
     ui.save.href = state.cardUrl;
     ui.card.hidden = false;
-    ui.card.scrollIntoView({ behavior: "smooth", block: "start" });
+    ui.cardImage.alt = t(state.language, "cardAlt", {
+      finish: formatDuration(model.finishSeconds),
+      difference: differenceText(state.language, model.diffSeconds),
+      strongest: segmentLabel(state.language, model.strongest),
+      weakest: segmentLabel(state.language, model.weakest),
+    });
+    if (!goToCard) return;
+    ui.cardTitle.focus({ preventScroll: true });
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ui.card.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }, "image/png");
 }
 
@@ -342,7 +382,7 @@ ui.language.addEventListener("change", () => {
     // Not saved; the choice still applies now.
   }
   applyTexts();
-  if (!ui.card.hidden) makeCard();
+  if (!ui.card.hidden) makeCard(false);
 });
 
 ui.file.addEventListener("change", () => {
@@ -350,7 +390,7 @@ ui.file.addEventListener("change", () => {
   if (file) void loadFile(file);
 });
 
-ui.make.addEventListener("click", makeCard);
+ui.make.addEventListener("click", () => makeCard(true));
 ui.target.addEventListener("input", () => {
   state.targetTouched = true;
 });

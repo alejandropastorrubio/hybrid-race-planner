@@ -6,6 +6,8 @@ Newest first. One entry per run of the daily agent.
 
 Four workers (worker 1 and three subagents). Eleven items, one of them new, merged into `claude/daily`, each checked by a different worker than its author. 367 tests pass and the build passes.
 
+Worker 1 merges the work as pull request #8, once CI passes on its last commit.
+
 Decisions applied: `2026-12-24-licence.md`, `2026-12-24-real-watch-file.md` and `2026-12-24-lap-press-lessons.md`. They became H21 to H24. H14 is closed, and H16 stays open for the public name only.
 
 ### What changed

@@ -37,7 +37,30 @@
       <section id="splits" aria-labelledby="splits-title" hidden>
         <h2 id="splits-title" data-i18n="splitsTitle">Splits</h2>
         <p id="splits-method"></p>
-        <p id="splits-unsure" class="warning" data-i18n="splitsUnsure" hidden></p>
+        <div id="splits-doubts" class="warning" hidden>
+          <p id="splits-unsure" data-i18n="splitsUnsure"></p>
+          <div id="reasons">
+            <h3 data-i18n="reasonsTitle">What was missing or looks wrong</h3>
+            <ul id="reason-list"></ul>
+          </div>
+          <p id="check-first"></p>
+          <p id="tip"></p>
+        </div>
+        <details id="marks" hidden>
+          <summary data-i18n="marksTitle">Pieces between button presses in the file</summary>
+          <p class="note" data-i18n="marksNote"></p>
+          <table>
+            <caption class="visually-hidden" data-i18n="marksTitle"></caption>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="markNumber">Piece</th>
+                <th scope="col" data-i18n="markStart">Starts at</th>
+                <th scope="col" data-i18n="markLength">Lasts</th>
+              </tr>
+            </thead>
+            <tbody id="mark-rows"></tbody>
+          </table>
+        </details>
         <p class="note" data-i18n="runNote"></p>
         <fieldset>
           <legend data-i18n="editSplits">Correct the splits</legend>
@@ -66,6 +89,17 @@
           <summary data-i18n="stationWeights">Time of each station compared with the others</summary>
           <ol id="weight-list" class="rows"></ol>
         </details>
+        <table id="targets" hidden>
+          <caption data-i18n="targetsTitle">Target for each run and station</caption>
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden" data-i18n="targetNumber">Number</span></th>
+              <th scope="col" data-i18n="runsColumn">Runs + transition</th>
+              <th scope="col" data-i18n="stationsColumn">Stations</th>
+            </tr>
+          </thead>
+          <tbody id="target-rows"></tbody>
+        </table>
         <p id="plan-error" class="error" role="alert"></p>
         <button id="make" type="button" data-i18n="makeCard">Make the card</button>
       </section>

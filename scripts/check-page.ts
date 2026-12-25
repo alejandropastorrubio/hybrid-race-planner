@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, resolve } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
@@ -26,7 +26,7 @@ const { values: options } = parseArgs({
 
 const root = resolve(import.meta.dirname, "..");
 const dist = join(root, "dist");
-const fixtures = join(root, "tests", "fixtures", "synthetic");
+const fixtures = join(root, "tests", "fixtures");
 if (!existsSync(join(dist, "index.html"))) throw new Error("Run npm run build first.");
 
 const TYPES: Record<string, string> = {
@@ -140,16 +140,58 @@ async function startChrome(): Promise<{ stop: () => void; port: number }> {
 }
 
 interface Case {
+  /** Path under tests/fixtures, or only a name when `content` is given. */
   file: string;
   expect: "card" | "errorUnknownFormat";
+  /** The file's text when it is not one of the committed fixtures. */
+  content?: string;
+  /** Type the 16 times instead of using the ones found. */
+  byHand?: boolean;
+  /** What the page must say the file lacked, in each language. */
+  says?: Record<"es" | "ca" | "en", string[]>;
 }
 
+/** Half an hour with the watch on: heart rate only, no laps pressed and no distance. */
+const NO_RACE = `<?xml version="1.0"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Other"><Id>2026-03-01T09:00:00Z</Id>
+<Lap StartTime="2026-03-01T09:00:00Z"><TotalTimeSeconds>1800</TotalTimeSeconds><Track>${Array.from({ length: 361 }, (_, i) => {
+  const time = new Date(Date.UTC(2026, 2, 1, 9) + i * 5000).toISOString();
+  return `<Trackpoint><Time>${time}</Time><HeartRateBpm><Value>${120 + (i % 30)}</Value></HeartRateBpm></Trackpoint>`;
+}).join("\n")}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+
+const NO_LAPS_NO_DISTANCE = {
+  es: ["El reloj no guardó vueltas.", "El reloj no guardó la distancia.", "elige en el reloj un modo que guarde vueltas"],
+  ca: ["El rellotge no va desar voltes.", "El rellotge no va desar la distància.", "tria al rellotge un mode que desi voltes"],
+  en: ["The watch recorded no laps.", "The watch recorded no distance.", "choose a mode on the watch that saves laps"],
+};
+
+const GPX_WITHOUT_LAPS = {
+  es: ["Un archivo GPX no guarda las vueltas", "FIT o TCX"],
+  ca: ["Un fitxer GPX no desa les voltes", "FIT o TCX"],
+  en: ["A GPX file does not keep the laps", "FIT or TCX"],
+};
+
 const CASES: Case[] = [
-  { file: "race-fast.laps.tcx", expect: "card" },
-  { file: "race-steady.nolaps.tcx", expect: "card" },
-  { file: "simulation.gpx", expect: "card" },
-  { file: "race-fast.truth.json", expect: "errorUnknownFormat" },
+  { file: "synthetic/race-fast.laps.tcx", expect: "card" },
+  { file: "synthetic/race-steady.nolaps.tcx", expect: "card" },
+  { file: "synthetic/simulation.gpx", expect: "card", says: GPX_WITHOUT_LAPS },
+  { file: "hiit/hiit-every-press.fit", expect: "card", says: NO_LAPS_NO_DISTANCE },
+  { file: "hiit/hiit-missed-and-extra.fit", expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
+  { file: "no-race.tcx", content: NO_RACE, expect: "card", byHand: true, says: NO_LAPS_NO_DISTANCE },
+  { file: "synthetic/race-fast.truth.json", expect: "errorUnknownFormat" },
 ];
+
+/** Sets a field as a user would, so the page sees the change. */
+const typeInto = (selector: string, value: string, event = "input") =>
+  `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("${event}", { bubbles: true })); })()`;
+
+const uploads = mkdtempSync(join(tmpdir(), "check-page-files-"));
+function pathOf(test: Case): string {
+  if (test.content === undefined) return join(fixtures, test.file);
+  const path = join(uploads, test.file);
+  writeFileSync(path, test.content);
+  return path;
+}
 
 async function checkCase(port: number, origin: string, test: Case): Promise<string[]> {
   const target = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json()) as {
@@ -171,19 +213,45 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
 
   const { root: documentRoot } = await page.send<{ root: { nodeId: number } }>("DOM.getDocument");
   const { nodeId } = await page.send<{ nodeId: number }>("DOM.querySelector", { nodeId: documentRoot.nodeId, selector: "#file" });
-  await page.send("DOM.setFileInputFiles", { nodeId, files: [join(fixtures, test.file)] });
+  await page.send("DOM.setFileInputFiles", { nodeId, files: [pathOf(test)] });
 
   if (test.expect === "card") {
     await page.waitFor("!document.getElementById('splits').hidden", "the splits");
     const rows = await page.evaluate<number>("document.querySelectorAll('#split-list input').length");
     if (rows !== 16) problems.push(`${rows} split rows instead of 16`);
+    for (const [language, texts] of Object.entries(test.says ?? {})) {
+      await page.evaluate(typeInto("#language", language, "change"));
+      const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
+      for (const text of texts) if (!shown.includes(text)) problems.push(`in ${language}, the page does not say "${text}"`);
+    }
+    if (test.byHand) {
+      const before = await page.evaluate<string[]>("[...document.querySelectorAll('#split-list input')].map((e) => e.value)");
+      // Without the times there is no card, only a message on the first empty one.
+      if (before.includes("")) {
+        await page.evaluate("document.getElementById('make').click()");
+        const focused = await page.evaluate<string>("document.activeElement.id");
+        if (focused !== `split-${before.indexOf("")}`) problems.push(`focus on ${focused} instead of the first empty time`);
+      }
+      for (let i = 0; i < 16; i++) await page.evaluate(typeInto(`#split-${i}`, i % 2 === 0 ? "4:50" : "4:10"));
+      const finish = await page.evaluate<string>("document.getElementById('finish').value");
+      if (finish !== "1:12:00") problems.push(`finish time ${finish} instead of 1:12:00`);
+      const target = await page.evaluate<string>("document.getElementById('target').value");
+      if (target !== "1:12:00") problems.push(`target ${target} instead of 1:12:00`);
+    }
+    // The targets on the page add up to the target time, and follow it.
+    for (const [typed, seconds] of [["1:10:07", 4207], ["1:15:00", 4500]] as const) {
+      await page.evaluate(typeInto("#target", typed));
+      const targets = await page.evaluate<string[]>("[...document.querySelectorAll('#target-rows td')].map((e) => e.textContent)");
+      const sum = targets.reduce((total, text) => total + Number(text.split(":")[0]) * 60 + Number(text.split(":")[1]), 0);
+      if (targets.length !== 16 || sum !== seconds) problems.push(`${targets.length} targets that add up to ${sum} s instead of ${seconds} s`);
+    }
     await page.evaluate("document.getElementById('make').click()");
     await page.waitFor(
       "!document.getElementById('card').hidden && document.getElementById('card-image').naturalWidth === 1080",
       "the card",
     );
     // Switching language redraws the card in the new language.
-    await page.evaluate("const s = document.getElementById('language'); s.value = 'ca'; s.dispatchEvent(new Event('change'))");
+    await page.evaluate(typeInto("#language", "ca", "change"));
     await page.waitFor(
       "!document.getElementById('card').hidden && document.getElementById('card-image').alt.startsWith('Targeta')",
       "the card in Catalan",
@@ -199,7 +267,7 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   if (options.screenshots) {
     mkdirSync(options.screenshots, { recursive: true });
     const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: true, format: "png" });
-    writeFileSync(join(options.screenshots, `${test.file}.png`), Buffer.from(shot.data, "base64"));
+    writeFileSync(join(options.screenshots, `${basename(test.file)}.png`), Buffer.from(shot.data, "base64"));
   }
 
   const requests = page.events
@@ -231,5 +299,6 @@ try {
 } finally {
   chrome.stop();
   server.close();
+  rmSync(uploads, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

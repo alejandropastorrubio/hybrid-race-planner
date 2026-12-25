@@ -163,10 +163,9 @@ details {
   margin: 0.75rem 0;
 }
 
+/* Not a flex box: that would hide the triangle that shows it opens. */
 summary {
-  min-height: 2.75rem;
-  display: flex;
-  align-items: center;
+  padding: 0.6rem 0;
 }
 
 .total {
@@ -178,6 +177,60 @@ summary {
   background: var(--warning-bg);
   border-radius: 0.5rem;
   padding: 0.5rem 0.75rem;
+}
+
+.warning h3 {
+  font-size: 1rem;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.warning p,
+.warning ul {
+  margin: 0.5rem 0;
+}
+
+.warning ul {
+  padding-left: 1.25rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+}
+
+#targets {
+  margin-top: 0.75rem;
+}
+
+th,
+td {
+  padding: 0.35rem 0.25rem;
+  text-align: right;
+  border-bottom: 1px solid var(--rule);
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+
+tbody th {
+  font-weight: 400;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .error {

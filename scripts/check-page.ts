@@ -223,11 +223,16 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   const page = await openPage(port, origin);
   const loaded = page.events.length;
   await setFile(page, pathOf(test));
+  const shownName = async (when: string) => {
+    const name = await page.evaluate<string>("document.getElementById('file-name').textContent");
+    if (name !== basename(test.file)) problems.push(`${when}, the page shows the file name "${name}"`);
+  };
 
   if (test.expect === "card") {
     await page.waitFor("!document.getElementById('splits').hidden", "the splits");
     const rows = await page.evaluate<number>("document.querySelectorAll('#split-list input').length");
     if (rows !== 16) problems.push(`${rows} split rows instead of 16`);
+    await shownName("after loading");
     for (const [language, texts] of Object.entries(test.says ?? {})) {
       await page.evaluate(typeInto("#language", language, "change"));
       const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
@@ -265,12 +270,16 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
       "!document.getElementById('card').hidden && document.getElementById('card-image').alt.startsWith('Targeta amb')",
       "the card in Catalan",
     );
+    await shownName("after changing the language");
+    const status = await page.evaluate<string>("document.getElementById('file-status').textContent");
+    if (status !== "") problems.push(`after changing the language, the status still says "${status}"`);
     const width = await page.evaluate<number>("document.documentElement.scrollWidth");
     if (width > 375) problems.push(`the page is ${width} px wide at 375 px`);
   } else {
     await page.waitFor("document.getElementById('file-error').textContent.length > 0", "the error");
     const key = await page.evaluate<string>("document.getElementById('file-error').dataset.key");
     if (key !== test.expect) problems.push(`error ${key} instead of ${test.expect}`);
+    await shownName("after the error");
   }
 
   if (options.screenshots) {

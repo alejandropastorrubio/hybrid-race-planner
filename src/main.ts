@@ -290,6 +290,7 @@ function showPlanError(problem: { error: MessageKey; field: PlanField } | null):
 
 async function loadFile(file: File): Promise<void> {
   showError(ui.fileError, null);
+  ui.fileName.textContent = file.name;
   ui.fileStatus.textContent = "";
   hideCard();
   const buffer = await file.arrayBuffer();
@@ -381,6 +382,8 @@ ui.language.addEventListener("change", () => {
   } catch {
     // Not saved; the choice still applies now.
   }
+  // Already announced, and the page shows the same text in the new language.
+  ui.fileStatus.textContent = "";
   applyTexts();
   if (!ui.card.hidden) makeCard(false);
 });

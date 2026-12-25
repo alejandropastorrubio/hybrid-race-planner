@@ -1,6 +1,6 @@
 # First real watch file: read the marks of the HIIT mode
 
-Status: pending
+Status: applied 2026-12-25
 Date: 2026-12-24
 Resolves: the watch and format question of H14 in `ROADMAP.md`
 

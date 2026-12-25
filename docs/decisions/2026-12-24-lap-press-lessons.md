@@ -1,6 +1,6 @@
 # Two lessons from comparing a real file with its real times
 
-Status: pending
+Status: applied 2026-12-25
 Date: 2026-12-24
 Resolves: H14 in `ROADMAP.md`, together with `2026-12-24-real-watch-file.md`
 

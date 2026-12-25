@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "license": "MIT",
   "description": "Plan and review hybrid fitness races in the browser.",
   "scripts": {
     "dev": "vite",

@@ -58,20 +58,37 @@ Each parser is tested on a small handwritten file of its own, so none waits for 
   Needs: H3, H4, H6, H7, H8, H9 and H10. Files: `index.html`, `src/main.ts`, `src/style.css`.
   Done when: a synthetic file goes all the way to a card, and no request leaves the browser after the page loads.
 - [ ] **H12. Mobile and accessibility pass.**
-  Needs: H11. Files: `src/main.ts`, `src/style.css`.
+  Needs: H11, H17, H23, H24. Files: `index.html`, `src/main.ts`, `src/style.css`, `scripts/check-page.ts`.
   Done when: it works with a keyboard and a screen reader at 375 pixels wide, with the checks listed in the journal.
 - [ ] **H13. Write-up** for the README with screenshots made from synthetic data.
-  Needs: H12. Files: `README.md`, `docs/images/`.
+  Needs: H12, H21, H22, H23, H24. Files: `README.md`, `docs/images/`.
+
+## From the first real file
+
+These come from Alejandro's decisions of 2026-12-24 (`docs/decisions/`). A real race was recorded in the watch's HIIT mode: no `lap` messages, a distance that stays at zero, and presses that are partly missing and partly extra. Nothing from that file is in the repository; every test uses synthetic data.
+
+- [ ] **H21. Marks from the HIIT mode.** When a FIT file has no usable laps, read its `set` (message 225) and `split` (message 312) messages as marks, and merge the pieces of a few seconds into a neighbour. The result goes in `Activity.laps`, with the new optional field `Activity.lapSource: "sets"` so the page can say where it came from. In the same file, FIT compressed timestamps use 32-bit signed bitwise maths and break after 2058: use `t - t % 32`.
+  Needs: H5. Files: `src/parsers/fit.ts`, `src/types.ts`, `scripts/make-hiit-file.ts`, `tests/fit.test.ts`, `tests/fit-hiit.test.ts`.
+  Done when: a synthetic FIT file with this shape (sets with short rests, no laps, zero distance), written by a script, gives the true marks, and a FIT file with real laps still uses its laps.
+- [ ] **H22. Extra and missed presses together, and impossible splits.** One extra and one missed press leave the right number of pieces with the wrong names. The line-up has to consider both at once, with and without distance; a distance that is zero everywhere counts as none. Without distance, use the times: a piece far too short points to an extra press, a piece far too long to a missed one. A run of under two minutes gets the warning `impossible-time` and another line-up is tried.
+  Needs: H6. Files: `src/splits/laps.ts`, `tests/splits-laps.test.ts`, new test files.
+  Done when: the error is measured on simulated files for every press, one missed, one extra and both together, each with and without distance; no result gives a run under two minutes without a warning; and no wrong result without distance is marked confident.
+- [ ] **H23. Times by hand.** When no race is found, or the result is not confident, let the user type or correct the 16 times, starting from the marks in the file. Say in plain words what was missing, for example that the watch recorded no laps and no distance, and suggest a mode with laps for next time.
+  Needs: H11, H21, H22. Files: `index.html`, `src/main.ts`, `src/app/session.ts`, `src/style.css`, `src/i18n/`, `scripts/check-page.ts`.
+  Done when: a synthetic HIIT file and a file with no race both reach a card through times typed by hand, and the page says what was missing in all three languages.
+- [ ] **H24. A run piece is more than the run.** Athletes press when they enter and leave a station, so the piece in between holds the run and the walk through the transition area. Say so on the page, in the plan and on the card, in all three languages, and do not present that piece as the time for 1 km.
+  Needs: H8, H10, H11. Files: `index.html`, `src/i18n/`, `src/card.ts`, `src/plan.ts`, `tests/card.test.ts`.
+  Done when: the page, the plan and the card all say it, the card stays readable at phone size in the three languages, and no text calls the piece a 1 km time.
 
 ## Follow-ups found in checks
 
-Small items found while peers checked this run's work. None is claimed.
+Small items found while peers checked each other's work.
 
 - [ ] **H17. Parser messages in every language.** `ParseError` messages are English sentences shown inside a translated text. Give `ParseError` a code and translate each code in `src/i18n/`.
-  Needs: H3, H4, H5, H9. Files: `src/types.ts`, `src/parsers/`, `src/i18n/`, `src/main.ts`.
+  Needs: H3, H4, H5, H9, H19, H21, H23. Files: `src/types.ts`, `src/parsers/`, `src/i18n/`, `src/main.ts`.
   Done when: no English text appears on the page in Spanish or Catalan for any parser error the tests can trigger.
-- [ ] **H18. Parser edge cases.** A GPX file declared ISO-8859-1 is rejected; a NUL byte after `</gpx>` reads as incomplete; FIT compressed timestamps use 32-bit signed bitwise maths and break after 2058 (use `t - t % 32`).
-  Needs: H4, H5. Files: `src/parsers/gpx.ts`, `src/parsers/fit.ts`, their tests.
+- [ ] **H18. GPX edge cases.** A GPX file declared ISO-8859-1 is rejected, and a NUL byte after `</gpx>` reads as incomplete.
+  Needs: H4. Files: `src/parsers/gpx.ts`, `tests/gpx.test.ts`.
   Done when: a test for each case fails on the old code and passes on the new.
 - [ ] **H19. One XML reader.** `gpx.ts` scans XML with its own regular expressions while `tcx.ts` uses `src/parsers/xml.ts`. Move GPX onto `xml.ts`.
   Needs: H18. Files: `src/parsers/gpx.ts`.
@@ -82,6 +99,6 @@ Small items found while peers checked this run's work. None is claimed.
 
 ## Needs Alejandro
 
-- [ ] **H14. A real file.** Needs Alejandro: which watch and export format, and one real file to test locally. It is never committed.
-- [ ] **H15. GitHub Pages.** Needs Alejandro: turn it on in the repository settings once H11 is done.
-- [ ] **H16. Licence and name.** Needs Alejandro: choose a licence and a public name. Until there is a licence, nobody may reuse the code.
+- [x] **H14. A real file.** Garmin Forerunner, original FIT export. Alejandro tested it on his computer and compared it with the real times by hand. What it showed became H21 to H24.
+- [ ] **H15. GitHub Pages.** Needs Alejandro: turn it on in the repository settings. H11 is done, so nothing else blocks it.
+- [ ] **H16. Public name.** Needs Alejandro: choose a public name. The licence is decided: MIT.

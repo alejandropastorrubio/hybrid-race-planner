@@ -1,7 +1,8 @@
 // English texts. This file defines the list of keys: every other language
 // must have exactly the same keys and the same {placeholders}.
 export const en = {
-  appTitle: "Hybrid race planner",
+  appTitle: "Splitbrief",
+  pageTitle: "Splitbrief: splits and a plan for hybrid races",
   appTagline: "Plan and review a race of 8 km of running and 8 workout stations.",
   privacyNote: "Your file is read on this device and never uploaded.",
   language: "Language",

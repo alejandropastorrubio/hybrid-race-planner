@@ -1,6 +1,8 @@
-# Hybrid race planner
+# Splitbrief
 
 **Load the file from your sports watch and see where you won and lost time in a race of 8 runs and 8 workout stations.**
+
+**[Open the page](https://alejandropastorrubio.github.io/hybrid-race-planner/)**: nothing to install, no account.
 
 <img src="docs/images/card.png" alt="Debrief card: finish time, strongest and weakest segment, and the time of each run and station against the plan" width="380">
 
@@ -35,14 +37,14 @@ It is a first working version.
 
 ## Try it
 
-There is no public page yet. To run it on your computer you need [Node.js](https://nodejs.org) 22.12 or later:
+Open [the page](https://alejandropastorrubio.github.io/hybrid-race-planner/) and load your file. No file at hand? Download [an invented race](https://raw.githubusercontent.com/alejandropastorrubio/hybrid-race-planner/main/tests/fixtures/synthetic/race-fast.laps.tcx).
+
+To run it on your computer you need [Node.js](https://nodejs.org) 22.12 or later:
 
 ```bash
 npm ci        # install
 npm run dev   # open the address it prints
 ```
-
-No file at hand? Use one from `tests/fixtures/`.
 
 For development: `npm test` runs the tests, `npm run build` builds the site and `npm run fixtures` rewrites the invented races. After a build, `node --experimental-strip-types scripts/check-page.ts` checks the page in Chrome, and adding `--images docs/images` draws the pictures above.
 

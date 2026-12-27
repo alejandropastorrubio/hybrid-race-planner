@@ -92,7 +92,7 @@ function initialLanguage(): Language {
 function applyTexts(): void {
   const language = state.language;
   document.documentElement.lang = language;
-  document.title = t(language, "appTitle");
+  document.title = t(language, "pageTitle");
   ui.language.value = language;
   for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
     node.textContent = t(language, node.dataset.i18n as MessageKey);

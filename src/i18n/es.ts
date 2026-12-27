@@ -2,7 +2,8 @@ import type { MessageKey } from "./en";
 
 // Spanish texts.
 export const es: Record<MessageKey, string> = {
-  appTitle: "Planificador de carreras híbridas",
+  appTitle: "Splitbrief",
+  pageTitle: "Splitbrief: parciales y plan para carreras híbridas",
   appTagline: "Planifica y analiza una carrera de 8 km corriendo y 8 estaciones de ejercicio.",
   privacyNote: "Tu archivo se lee en este dispositivo y nunca se sube.",
   language: "Idioma",

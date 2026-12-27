@@ -2,7 +2,8 @@ import type { MessageKey } from "./en";
 
 // Catalan texts.
 export const ca: Record<MessageKey, string> = {
-  appTitle: "Planificador de curses híbrides",
+  appTitle: "Splitbrief",
+  pageTitle: "Splitbrief: parcials i pla per a curses híbrides",
   appTagline: "Planifica i analitza una cursa de 8 km corrent i 8 estacions d'exercici.",
   privacyNote: "El teu fitxer es llegeix en aquest dispositiu i no es puja mai.",
   language: "Idioma",

@@ -108,10 +108,41 @@ Small items found while peers checked each other's work.
   Needs: H22. Files: `src/splits/laps.ts`, `src/splits/lap-times.ts`, `tests/splits-laps-presses.test.ts`, `docs/accuracy.md`.
   Done when: the "1 extra, in the middle of a lap" row of `docs/accuracy.md` improves without making another row worse, or the journal reports a clear negative result. The synthetic heart rate follows a simple model, so say how much of the gain depends on it.
 
+## A page that shows what it does
+
+From the review of 27 December 2026 (`docs/decisions/2026-12-27-front-of-the-project.md`). The page works, but somebody without a race file sees one button and nothing else, and the README shows still pictures. Order matters: H29 first, because the other items are easier to show with it.
+
+- [ ] **H29. Try it without a file.** A button under the file control that loads an invented race, clearly marked as invented, and goes all the way to the splits and the plan.
+  Needs: H11. Files: `index.html`, `src/main.ts`, `src/app/session.ts`, `src/i18n/`, `public/`, `scripts/check-page.ts`.
+  Done when: one tap shows a race in the three languages, the page says that it is not real, loading a file of one's own replaces it, and still no request leaves the site.
+- [ ] **H30. Real station names.** The page says "Station 1" to "Station 8". Offer the usual names in their usual order, checked against a public rulebook with the page cited, and let the user change them. The page, the plan and the card use them.
+  Needs: H11. Files: `src/types.ts`, `src/i18n/`, `src/card.ts`, `src/main.ts`, `index.html`, tests.
+  Done when: the card shows the names in the three languages at phone size, no text uses a race organiser's brand, and a changed name survives a reload.
+- [ ] **H31. A plan that makes sense by default.** Every station starts with the same weight, so a plan gives a short station as much time as a long one, and the card then calls the short one the strongest. When a race is loaded, start from the proportions of that race. Without one, say that the plan splits the time equally.
+  Needs: H8, H25. Files: `src/plan.ts`, `src/app/session.ts`, `src/main.ts`, `src/i18n/`, `tests/plan.test.ts`.
+  Done when: with a loaded race and its own finish time as the target, the differences of the stations on the card come from rounding only, and a test holds it.
+- [ ] **H32. The race at a glance.** One horizontal bar with the 16 pieces to scale, runs and stations in two tones, and the heart rate over it when the file has one. On the page above the times, and on the card.
+  Needs: H29. Files: a new `src/timeline.ts`, `src/card.ts`, `index.html`, `src/main.ts`, `src/style.css`, tests.
+  Done when: it is readable at 375 pixels in light and dark, a text says the same for a screen reader, and it does not rely on colour alone.
+- [ ] **H33. A look of its own.** A short first screen that says what you get, with a picture of the card. One accent colour, an icon, and two columns on a wide screen, with the card next to the times. No external fonts.
+  Needs: H29, H32. Files: `index.html`, `src/style.css`, `public/`.
+  Done when: screenshots at 375 and 1280 pixels, light and dark, are checked by a peer against a written list, and the accessibility checks of H12 still pass.
+- [ ] **H34. Share from the phone.** Next to "Save the image", a button that opens the phone's own share sheet with the card, where the browser has one.
+  Needs: H10. Files: `src/main.ts`, `index.html`, `src/i18n/`.
+  Done when: the button appears only where sharing files works, and the image goes to the sheet without being uploaded by the page.
+- [ ] **H35. Installed and offline.** A web app manifest, icons and a service worker, so that it opens from the home screen without a connection. Also a preview picture for when somebody shares the link.
+  Needs: H15, H33. Files: `public/`, `index.html`, `vite.config.ts`.
+  Done when: the built site loads with the network off after one visit, a new version replaces the old one on the next visit, and the Content-Security-Policy is no weaker.
+- [ ] **H36. A README that shows it working.** A short animation from the example race to the card, made by a script from invented data, near the top. Then the link, what it does in four lines and what was measured. Badges for CI and the licence.
+  Needs: H29, H32. Files: `README.md`, `docs/images/`, `scripts/`.
+  Done when: somebody who has never heard of the project can say what it does from the first screen, checked by a peer who has not read the code. The file stays under 80 lines and the animation under 3 MB.
+
 ## Needs Alejandro
 
 - [ ] **H26. The page on a real phone.** Needs Alejandro: load the real HIIT file in this version, on the phone, and say whether the times come out right or how far off they are. If possible, also try it in Safari and with VoiceOver or TalkBack. Everything so far was tested on synthetic files in Chrome on Linux.
 
 - [x] **H14. A real file.** Garmin Forerunner, original FIT export. Alejandro tested it on his computer and compared it with the real times by hand. What it showed became H21 to H24.
-- [ ] **H15. GitHub Pages.** Needs Alejandro: turn it on in the repository settings. H11 is done, so nothing else blocks it.
-- [ ] **H16. Public name.** Needs Alejandro: choose a public name. The licence is decided: MIT.
+- [ ] **H15. The page online.** `.github/workflows/pages.yml` builds `main` and publishes it at <https://alejandropastorrubio.github.io/hybrid-race-planner/>. Alejandro sets the source of Pages to "GitHub Actions" in the repository settings.
+  Needs: H11. Files: `.github/workflows/pages.yml`.
+  Done when: the "Publish" workflow has succeeded on `main`. If it fails because Pages is off, say so in the journal and leave this open.
+- [x] **H16. Public name.** Splitbrief, from "split" and "debrief", by the decision of 27 December 2026. The repository keeps its name, so no link breaks. The licence is MIT.

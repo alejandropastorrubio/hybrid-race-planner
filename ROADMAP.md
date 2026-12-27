@@ -107,6 +107,10 @@ Small items found while peers checked each other's work.
 - [ ] **H28. The end of the race from the heart rate.** Most wrong results have the wrong start or end: an extra press in the last station looks the same as a press at the finish followed by standing still. The heart rate drops after the finish and may tell them apart.
   Needs: H22. Files: `src/splits/laps.ts`, `src/splits/lap-times.ts`, `tests/splits-laps-presses.test.ts`, `docs/accuracy.md`.
   Done when: the "1 extra, in the middle of a lap" row of `docs/accuracy.md` improves without making another row worse, or the journal reports a clear negative result. The synthetic heart rate follows a simple model, so say how much of the gain depends on it.
+- [ ] **H37. Point at the time that is wrong.** Without distance, the page always says that the splits are an estimate, but when a split is wrong it does not say which. In 60 invented HIIT races with one missed and one extra press, 14 had a boundary more than 60 s off. In 11 of them the page named no time to check, and in the other 3 it named the wrong ones. Two of the 14 ended the race about 5 minutes early.
+  Two signs could help. The 8 runs of an athlete are similar, so a run far from the others, and the station next to it, should be the first times to check. And recording left over after the finish should be said on the page, with the finish as a time to check.
+  Needs: H27 and H28, which change the same files. Files: `src/splits/laps.ts`, `src/splits/lap-times.ts`, `src/app/session.ts`, `src/i18n/`, `tests/splits-laps-presses.test.ts`, `tests/app.test.ts`, `docs/accuracy.md`.
+  Done when: a test measures, for one extra press and for one missed and one extra without distance, how many wrong results name a wrong time, and how many right ones name a time for nothing. Both numbers are in `docs/accuracy.md`, the first goes up clearly, and no result is marked confident that was not before.
 
 ## A page that shows what it does
 

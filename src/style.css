@@ -304,6 +304,20 @@ button,
   cursor: pointer;
 }
 
+/* A second choice next to a main one. */
+button.secondary {
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.example {
+  border-left: 0.25rem solid var(--accent);
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  font-weight: 600;
+}
+
 #card img {
   display: block;
   width: 100%;

@@ -3,12 +3,15 @@
 //
 //   node --experimental-strip-types scripts/make-race-files.ts [--seed 2026] [--out tests/fixtures/synthetic]
 //
+// Without --out it also writes public/example-race.xml, the race that the page
+// loads for somebody who has no file.
+//
 // The same seed always gives byte-identical files. Nothing here comes from a
 // real athlete: every pace, duration and heart rate is drawn from the
 // scenario settings below.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import type { SegmentKind } from "../src/types";
@@ -372,17 +375,22 @@ function isoTime(startTime: string, seconds: number): string {
   return new Date(Date.parse(startTime) + seconds * 1000).toISOString().replace(".000Z", "Z");
 }
 
-function trackpoint(sim: Simulation, s: Sample): string {
+function trackpoint(sim: Simulation, s: Sample, positions: boolean): string {
   return (
     `<Trackpoint><Time>${isoTime(sim.scenario.startTime, s.time)}</Time>` +
-    `<Position><LatitudeDegrees>${s.latitude}</LatitudeDegrees><LongitudeDegrees>${s.longitude}</LongitudeDegrees></Position>` +
+    (positions
+      ? `<Position><LatitudeDegrees>${s.latitude}</LatitudeDegrees><LongitudeDegrees>${s.longitude}</LongitudeDegrees></Position>`
+      : "") +
     `<DistanceMeters>${s.metres}</DistanceMeters>` +
     `<HeartRateBpm><Value>${s.heartRate}</Value></HeartRateBpm></Trackpoint>`
   );
 }
 
-/** Garmin Training Center XML. With `laps: false` the whole activity is one lap. */
-export function toTcx(sim: Simulation, options: { laps: boolean }): string {
+/**
+ * Garmin Training Center XML. With `laps: false` the whole activity is one lap.
+ * With `positions: false` it has no coordinates, like a race indoors.
+ */
+export function toTcx(sim: Simulation, options: { laps: boolean; positions?: boolean }): string {
   const laps = options.laps ? sim.laps : [{ start: 0, end: sim.totalSeconds }];
   const last = sim.samples.at(-1)!;
   const lines = [
@@ -407,7 +415,7 @@ export function toTcx(sim: Simulation, options: { laps: boolean }): string {
       `        <Intensity>Active</Intensity>`,
       `        <TriggerMethod>Manual</TriggerMethod>`,
       `        <Track>`,
-      ...inLap.map((s) => `          ${trackpoint(sim, s)}`),
+      ...inLap.map((s) => `          ${trackpoint(sim, s, options.positions ?? true)}`),
       `        </Track>`,
       `      </Lap>`,
     );
@@ -485,22 +493,39 @@ export function generateAll(baseSeed: number = DEFAULT_SEED): Map<string, string
   return files;
 }
 
+/**
+ * The race the page loads for somebody without a file: "race-fast" with its
+ * laps. Without coordinates it is less than half the size.
+ */
+export function exampleRace(): string {
+  const position = SCENARIOS.findIndex(({ id }) => id === "race-fast");
+  return toTcx(simulate(SCENARIOS[position]!, scenarioSeed(DEFAULT_SEED, position)), { laps: true, positions: false });
+}
+
 export const FIXTURES_DIR = fileURLToPath(new URL("../tests/fixtures/synthetic/", import.meta.url));
+/** It ends in .xml because servers know that type, and compress it on the way. */
+export const EXAMPLE_FILE = fileURLToPath(new URL("../public/example-race.xml", import.meta.url));
 
 function main(): void {
   const { values } = parseArgs({
     options: {
       seed: { type: "string", default: String(DEFAULT_SEED) },
-      out: { type: "string", default: FIXTURES_DIR },
+      out: { type: "string" },
     },
   });
   const seed = Number(values.seed);
   if (!Number.isInteger(seed) || seed < 0) throw new Error(`--seed must be a whole number, got "${values.seed}".`);
-  const out = resolve(values.out);
+  const out = resolve(values.out ?? FIXTURES_DIR);
   mkdirSync(out, { recursive: true });
   for (const [name, content] of generateAll(seed)) {
     writeFileSync(join(out, name), content);
     console.log(`${join(out, name)}  ${content.length} bytes`);
+  }
+  if (values.out === undefined) {
+    const example = exampleRace();
+    mkdirSync(dirname(EXAMPLE_FILE), { recursive: true });
+    writeFileSync(EXAMPLE_FILE, example);
+    console.log(`${EXAMPLE_FILE}  ${example.length} bytes`);
   }
 }
 

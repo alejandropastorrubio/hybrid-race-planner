@@ -30,6 +30,7 @@ import {
   writeStationNames,
   type OwnStationNames,
 } from "./stations";
+import { timeline, timelineFacts, timelineSvg, type Timeline } from "./timeline";
 import { ParseError, raceOrder, SEGMENTS_PER_KIND, type SegmentKind } from "./types";
 
 const LANGUAGE_KEY = "language";
@@ -53,6 +54,10 @@ const ui = {
   example: element<HTMLButtonElement>("example"),
   exampleNote: element("example-note"),
   splits: element("splits"),
+  glance: element("glance"),
+  glancePicture: element("glance-picture"),
+  glancePulse: element("glance-pulse"),
+  glancePulseText: element("glance-pulse-text"),
   splitsMethod: element("splits-method"),
   splitsDoubts: element("splits-doubts"),
   splitsUnsure: element("splits-unsure"),
@@ -88,6 +93,10 @@ const ui = {
 const state: {
   language: Language;
   reading: RaceReading | null;
+  /** True while the race on the page is the invented one. */
+  invented: boolean;
+  /** The race in the picture: the last one with its 16 times. */
+  glance: Timeline | null;
   /** True once the user changes the target, so it no longer follows the times. */
   targetTouched: boolean;
   cardUrl: string | null;
@@ -98,6 +107,8 @@ const state: {
 } = {
   language: initialLanguage(),
   reading: null,
+  invented: false,
+  glance: null,
   targetTouched: false,
   cardUrl: null,
   cardFile: null,
@@ -175,6 +186,7 @@ function applyNames(): void {
     label.textContent = t(state.language, "assumptionStationWeight", { station });
   }
   if (state.reading) showReading(state.reading);
+  updateGlance();
 }
 
 function showError(node: HTMLElement, key: MessageKey | null, params: Params = {}): void {
@@ -323,7 +335,39 @@ function updateFinish(): void {
   if (finish !== null && !state.targetTouched) ui.target.value = formatDuration(suggestedTarget(finish));
   const settings = settingsFromTimes(seconds);
   if (settings) followSettings(settings, "planFromRace");
+  updateGlance();
   updatePlan();
+}
+
+/**
+ * Draws the 16 times to scale. While one of them is half typed, the last
+ * picture stays, only paler: without it the page would jump at every key.
+ */
+function updateGlance(): void {
+  const seconds = splitInputs().map((input) => parseDuration(input.value));
+  const typed =
+    invalidDurations(seconds).length === 0 ? timeline(seconds as number[], state.reading?.start, state.reading?.heartRate) : null;
+  ui.glance.classList.toggle("old", typed === null);
+  // The last picture is drawn again too: the language or a name may have changed.
+  const race = typed ?? state.glance;
+  state.glance = race;
+  ui.glance.hidden = race === null;
+  if (!race) return;
+  const { language } = state;
+  const facts = timelineFacts(race);
+  const label = t(language, "glanceAlt", {
+    runs: formatDuration(facts.runSeconds),
+    runShare: Math.round((100 * facts.runSeconds) / race.totalSeconds),
+    stations: formatDuration(facts.stationSeconds),
+    run: nameOf(facts.longestRun),
+    runTime: formatDuration(facts.longestRun.seconds),
+    station: nameOf(facts.longestStation),
+    stationTime: formatDuration(facts.longestStation.seconds),
+  });
+  ui.glancePicture.replaceChildren(timelineSvg(race, label));
+  const pulse = race.heartRate;
+  ui.glancePulse.hidden = !pulse;
+  if (pulse) ui.glancePulseText.textContent = t(language, "glancePulse", { average: pulse.average, highest: pulse.highest });
 }
 
 // The plan
@@ -477,11 +521,13 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
 
   state.reading = reading;
   state.targetTouched = false;
+  state.glance = null;
   buildSplitRows(reading.seconds);
   ui.marks.open = reading.method === "hand";
   ui.target.value = "";
   resetSettings();
   showError(ui.splitsError, null);
+  state.invented = invented;
   ui.exampleNote.hidden = !invented;
   ui.splits.hidden = false;
   ui.plan.hidden = false;
@@ -526,7 +572,7 @@ function makeCard(goToCard: boolean): void {
   showPlanError(null);
 
   const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds as number[]);
-  const model = cardModel(segments, result.plan);
+  const model = cardModel(segments, result.plan, { heartRate: state.reading?.heartRate, invented: state.invented });
   const canvas = renderCard(model, state.language, stationNames(state.language, state.ownNames));
   canvas.toBlob((blob) => {
     if (!blob) return;

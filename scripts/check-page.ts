@@ -212,12 +212,17 @@ function pathOf(test: Case): string {
   return path;
 }
 
-/** Opens the page at phone size. */
+/**
+ * Opens the page at phone size, in a profile of its own: cases that run at the
+ * same time do not see what another one keeps in the browser.
+ */
 async function openPage(port: number, origin: string): Promise<Cdp> {
-  const target = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json()) as {
-    webSocketDebuggerUrl: string;
-  };
-  const page = await Cdp.open(target.webSocketDebuggerUrl);
+  const version = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl: string };
+  const browser = await Cdp.open(version.webSocketDebuggerUrl);
+  const { browserContextId } = await browser.send<{ browserContextId: string }>("Target.createBrowserContext");
+  const { targetId } = await browser.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", browserContextId });
+  browser.close();
+  const page = await Cdp.open(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
   await page.send("Network.enable");
   await page.send("Page.enable");
   await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
@@ -380,7 +385,13 @@ async function checkExample(port: number, origin: string): Promise<string[]> {
     const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
     if (!shown.includes(text)) problems.push(`in ${language}, the page does not say "${text}"`);
   }
-  if (options.screenshots) await screenshot(page, "example");
+  problems.push(...(await glanceProblems(page)));
+  if (options.screenshots) {
+    await screenshot(page, "example");
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+    await screenshot(page, "example-dark");
+    await page.send("Emulation.setEmulatedMedia", { features: [] });
+  }
   await page.evaluate("document.getElementById('make').click()");
   await page.waitFor("!document.getElementById('card').hidden", "the card of the invented race");
 
@@ -512,6 +523,50 @@ async function checkNames(port: number, origin: string): Promise<string[]> {
   await reload();
   await shown("back to the usual names", "Rem", "Passeig del granger");
   page.close();
+  return problems;
+}
+
+/** The race at a glance, on a page in English with a race that has heart rate: to scale, with its text, and in step with the times. */
+async function glanceProblems(page: Cdp): Promise<string[]> {
+  const problems: string[] = [];
+  const read = () =>
+    page.evaluate<{ old: boolean; label: string; pulse: string; lines: number; widths: number[]; heights: number[]; seconds: number[] }>(`(() => {
+      const seconds = [...document.querySelectorAll("#split-list input")].map((e) => { const [m, s] = e.value.split(":").map(Number); return 60 * m + s; });
+      const boxes = [...document.querySelectorAll("#glance rect")].map((e) => e.getBoundingClientRect());
+      return {
+        old: document.getElementById("glance").classList.contains("old"),
+        label: document.querySelector("#glance [role=img]").getAttribute("aria-label"),
+        pulse: document.getElementById("glance-pulse").innerText,
+        lines: document.querySelectorAll("#glance polyline").length,
+        widths: boxes.map((b) => b.width), heights: boxes.map((b) => b.height), seconds,
+      };
+    })()`);
+  const check = (when: string, shown: Awaited<ReturnType<typeof read>>) => {
+    const total = shown.seconds.reduce((a, b) => a + b, 0);
+    const width = shown.widths.reduce((a, b) => a + b, 0);
+    const off = shown.widths.findIndex((w, i) => Math.abs(w / width - shown.seconds[i]! / total) > 0.002);
+    if (shown.widths.length !== 16 || off !== -1) problems.push(`${when}, piece ${off + 1} of ${shown.widths.length} of the bar is not to scale`);
+    if (!shown.heights.every((h, i) => (i % 2 === 0 ? h < 0.7 * shown.heights[1]! : h === shown.heights[1]))) problems.push(`${when}, runs and stations have the wrong height`);
+  };
+  const first = await read();
+  check("on loading", first);
+  if (first.old || first.lines === 0) problems.push("the invented race has no heart rate line");
+  if (!/^Heart rate: \d+ on average, \d+ at most$/.test(first.pulse)) problems.push(`the text of the heart rate is "${first.pulse}"`);
+  if (!/^The race to scale\. Runs with the transition: 38:10, 58% of the time\. Stations: 27:44\. Longest run: Run 8, 4:57\. Longest station: Wall balls, 4:41\.$/.test(first.label))
+    problems.push(`the text of the picture is "${first.label}"`);
+  const before = await page.evaluate<string>("document.getElementById('split-3').value");
+  await page.evaluate(typeInto("#split-3", "7:"));
+  if (!(await read()).old) problems.push("a half-typed time leaves the picture as if it were right");
+  await page.evaluate(typeInto("#language", "es", "change"));
+  const spanish = await read();
+  if (!spanish.old || !spanish.label.startsWith("La carrera a escala") || !spanish.pulse.startsWith("Pulso"))
+    problems.push(`with a half-typed time, the picture in Spanish says "${spanish.label}" and "${spanish.pulse}"`);
+  await page.evaluate(typeInto("#language", "en", "change"));
+  await page.evaluate(typeInto("#split-3", "9:30"));
+  const edited = await read();
+  check("after a correction", edited);
+  if (edited.old || !edited.label.includes("Longest station: Sled push, 9:30.")) problems.push(`after a correction, the text of the picture is "${edited.label}"`);
+  await page.evaluate(typeInto("#split-3", before));
   return problems;
 }
 
@@ -710,12 +765,25 @@ try {
     await drawImages(chrome.port, origin, resolve(options.images));
     console.log(`Images written to ${options.images}`);
   } else {
-    for (const test of CASES) report(`${test.file} -> ${test.expect}`, await checkCase(chrome.port, origin, test));
-    report("one tap on the invented race, then a file", await checkExample(chrome.port, origin));
-    report("the plan follows the race, and what the user types stays", await checkSettings(chrome.port, origin));
-    report("the names of the stations, usual and changed", await checkNames(chrome.port, origin));
-    report("the share button, where files can be shared", await checkShare(chrome.port, origin));
-    report("from a file to the card with the keyboard only", await checkKeyboard(chrome.port, origin));
+    const checks: Array<[string, () => Promise<string[]>]> = [
+      ...CASES.map((test): [string, () => Promise<string[]>] => [`${test.file} -> ${test.expect}`, () => checkCase(chrome.port, origin, test)]),
+      ["one tap on the invented race, then a file", () => checkExample(chrome.port, origin)],
+      ["the plan follows the race, and what the user types stays", () => checkSettings(chrome.port, origin)],
+      ["the names of the stations, usual and changed", () => checkNames(chrome.port, origin)],
+      ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
+      ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
+    ];
+    // Four at a time. A check that breaks is reported like one that fails, and the rest go on.
+    const results = checks.map(() => [] as string[]);
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        for (let i = next++; i < checks.length; i = next++) {
+          results[i] = await checks[i]![1]().catch((error: unknown) => [String(error)]);
+        }
+      }),
+    );
+    checks.forEach(([what], i) => report(what, results[i]!));
     console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
   }
 } finally {

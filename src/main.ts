@@ -20,9 +20,19 @@ import {
 import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
 import { LANGUAGES, pickLanguage, t, type Language, type MessageKey, type Params } from "./i18n";
 import { PARSE_ERROR_TEXT } from "./i18n/parse-errors";
-import { ParseError, raceOrder, SEGMENTS_PER_KIND } from "./types";
+import {
+  MAX_STATION_NAME,
+  NO_OWN_NAMES,
+  readStationNames,
+  stationNames,
+  withStationName,
+  writeStationNames,
+  type OwnStationNames,
+} from "./stations";
+import { ParseError, raceOrder, SEGMENTS_PER_KIND, type SegmentKind } from "./types";
 
 const LANGUAGE_KEY = "language";
+const STATION_NAMES_KEY = "station-names";
 
 /** The invented race for somebody without a file, written by npm run fixtures. */
 const EXAMPLE_URL = "./example-race.xml";
@@ -54,6 +64,8 @@ const ui = {
   splitList: element<HTMLOListElement>("split-list"),
   finish: element<HTMLOutputElement>("finish"),
   splitsError: element("splits-error"),
+  nameList: element<HTMLOListElement>("name-list"),
+  usualNames: element<HTMLButtonElement>("usual-names"),
   plan: element("plan"),
   planBasis: element("plan-basis"),
   target: element<HTMLInputElement>("target"),
@@ -76,7 +88,15 @@ const state: {
   /** True once the user changes the target, so it no longer follows the times. */
   targetTouched: boolean;
   cardUrl: string | null;
-} = { language: initialLanguage(), reading: null, targetTouched: false, cardUrl: null };
+  /** The names of stations that the user changed. */
+  ownNames: OwnStationNames;
+} = {
+  language: initialLanguage(),
+  reading: null,
+  targetTouched: false,
+  cardUrl: null,
+  ownNames: readStationNames(recall(STATION_NAMES_KEY)),
+};
 
 const METHOD_TEXT: Record<RaceReading["method"], MessageKey> = {
   laps: "splitsFromLaps",
@@ -85,15 +105,28 @@ const METHOD_TEXT: Record<RaceReading["method"], MessageKey> = {
   hand: "splitsByHand",
 };
 
-function initialLanguage(): Language {
+// What the browser keeps between visits. Storage can be blocked: then nothing
+// is kept, and the page works the same.
+
+function recall(key: string): string | null {
   try {
-    const saved = localStorage.getItem(LANGUAGE_KEY);
-    const known = LANGUAGES.find((language) => language === saved);
-    if (known) return known;
+    return localStorage.getItem(key);
   } catch {
-    // Storage can be blocked; the browser's languages still work.
+    return null;
   }
-  return pickLanguage(navigator.languages ?? [navigator.language]);
+}
+
+function remember(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not kept; the choice still applies now.
+  }
+}
+
+function initialLanguage(): Language {
+  const saved = recall(LANGUAGE_KEY);
+  return LANGUAGES.find((language) => language === saved) ?? pickLanguage(navigator.languages ?? [navigator.language]);
 }
 
 // Texts
@@ -106,14 +139,11 @@ function applyTexts(): void {
   for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
     node.textContent = t(language, node.dataset.i18n as MessageKey);
   }
-  for (const label of document.querySelectorAll<HTMLElement>("[data-segment]")) {
-    const [kind, index] = (label.dataset.segment ?? "").split(":");
-    label.textContent = segmentLabel(language, { kind: kind === "run" ? "run" : "station", index: Number(index) });
+  for (const label of document.querySelectorAll<HTMLElement>("[data-station]")) {
+    label.textContent = t(language, "segmentStation", { n: Number(label.dataset.station) });
   }
-  for (const label of document.querySelectorAll<HTMLElement>("[data-weight]")) {
-    label.textContent = t(language, "assumptionStationWeight", { n: Number(label.dataset.weight) });
-  }
-  if (state.reading) showReading(state.reading);
+  fillNames();
+  applyNames();
   const file = ui.file.files?.[0];
   if (file) ui.fileName.textContent = file.name;
   // Errors already shown are written again in the new language.
@@ -121,6 +151,24 @@ function applyTexts(): void {
     const key = node.dataset.key as MessageKey | undefined;
     node.textContent = key ? t(language, key, JSON.parse(node.dataset.params ?? "{}") as Params) : "";
   }
+}
+
+/** The name of a segment as the page shows it now. */
+function nameOf(segment: { kind: SegmentKind; index: number }): string {
+  return segmentLabel(state.language, segment, stationNames(state.language, state.ownNames));
+}
+
+/** Writes the names of the segments wherever the page shows them. */
+function applyNames(): void {
+  for (const label of document.querySelectorAll<HTMLElement>("[data-segment]")) {
+    const [kind, index] = (label.dataset.segment ?? "").split(":");
+    label.textContent = nameOf({ kind: kind === "run" ? "run" : "station", index: Number(index) });
+  }
+  for (const label of document.querySelectorAll<HTMLElement>("[data-weight]")) {
+    const station = nameOf({ kind: "station", index: Number(label.dataset.weight) });
+    label.textContent = t(state.language, "assumptionStationWeight", { station });
+  }
+  if (state.reading) showReading(state.reading);
 }
 
 function showError(node: HTMLElement, key: MessageKey | null, params: Params = {}): void {
@@ -149,7 +197,7 @@ function showReading(reading: RaceReading): void {
     }),
   );
   const order = raceOrder();
-  const segments = reading.check.map((i) => segmentLabel(language, order[i]!)).join(", ");
+  const segments = reading.check.map((i) => nameOf(order[i]!)).join(", ");
   ui.checkFirst.hidden = segments === "";
   ui.checkFirst.textContent = segments ? t(language, "checkFirst", { segments }) : "";
   ui.tip.hidden = reading.tip === null;
@@ -209,6 +257,38 @@ function buildWeightRows(): void {
     items.push(row({ attribute: "data-weight", value: String(n) }, input));
   }
   ui.weightList.replaceChildren(...items);
+}
+
+function buildNameRows(): void {
+  const items: HTMLLIElement[] = [];
+  for (let n = 1; n <= SEGMENTS_PER_KIND; n++) {
+    const input = document.createElement("input");
+    input.id = `name-${n}`;
+    input.className = "name";
+    input.type = "text";
+    input.autocomplete = "off";
+    input.maxLength = MAX_STATION_NAME;
+    input.addEventListener("input", () => setNames(withStationName(state.ownNames, state.language, n, input.value)));
+    // An emptied field gets the usual name back once the user leaves it.
+    input.addEventListener("change", fillNames);
+    items.push(row({ attribute: "data-station", value: String(n) }, input));
+  }
+  ui.nameList.replaceChildren(...items);
+}
+
+function fillNames(): void {
+  const names = stationNames(state.language, state.ownNames);
+  ui.nameList.querySelectorAll("input").forEach((input, i) => {
+    input.value = names[i] ?? "";
+  });
+}
+
+function setNames(names: OwnStationNames): void {
+  state.ownNames = names;
+  remember(STATION_NAMES_KEY, writeStationNames(names));
+  applyNames();
+  // A card made before has the old names.
+  hideCard();
 }
 
 function splitInputs(): HTMLInputElement[] {
@@ -304,7 +384,15 @@ function updatePlan(): void {
       number.textContent = String(i + 1);
       line.append(number);
       for (const target of targets.slice(2 * i, 2 * i + 2)) {
+        if (target.kind === "station") {
+          const name = document.createElement("td");
+          name.className = "name";
+          name.dataset.segment = `station:${target.index}`;
+          name.textContent = nameOf(target);
+          line.append(name);
+        }
         const cell = document.createElement("td");
+        cell.className = "target";
         cell.textContent = formatDuration(target.seconds);
         line.append(cell);
       }
@@ -431,7 +519,7 @@ function makeCard(goToCard: boolean): void {
 
   const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds as number[]);
   const model = cardModel(segments, result.plan);
-  const canvas = renderCard(model, state.language);
+  const canvas = renderCard(model, state.language, stationNames(state.language, state.ownNames));
   canvas.toBlob((blob) => {
     if (!blob) return;
     hideCard();
@@ -442,8 +530,8 @@ function makeCard(goToCard: boolean): void {
     ui.cardImage.alt = t(state.language, "cardAlt", {
       finish: formatDuration(model.finishSeconds),
       difference: differenceText(state.language, model.diffSeconds),
-      strongest: segmentLabel(state.language, model.strongest),
-      weakest: segmentLabel(state.language, model.weakest),
+      strongest: nameOf(model.strongest),
+      weakest: nameOf(model.weakest),
     });
     if (!goToCard) return;
     ui.cardTitle.focus({ preventScroll: true });
@@ -456,11 +544,7 @@ function makeCard(goToCard: boolean): void {
 
 ui.language.addEventListener("change", () => {
   state.language = LANGUAGES.find((language) => language === ui.language.value) ?? "en";
-  try {
-    localStorage.setItem(LANGUAGE_KEY, state.language);
-  } catch {
-    // Not saved; the choice still applies now.
-  }
+  remember(LANGUAGE_KEY, state.language);
   // Already announced, and the page shows the same text in the new language.
   ui.fileStatus.textContent = "";
   applyTexts();
@@ -478,7 +562,12 @@ ui.target.addEventListener("input", () => {
   state.targetTouched = true;
   updatePlan();
 });
+ui.usualNames.addEventListener("click", () => {
+  setNames(NO_OWN_NAMES);
+  fillNames();
+});
 
+buildNameRows();
 buildWeightRows();
 for (const input of settingInputs()) {
   input.addEventListener("input", () => {

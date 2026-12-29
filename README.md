@@ -15,7 +15,7 @@ In a hybrid race you run about 1 km, do a workout such as rowing or pushing a sl
 ## What it does
 
 1. **Reads your watch file** (FIT, TCX or GPX).
-2. **Finds the 8 runs and 8 stations**, from the laps you pressed or, without them, from your pace. You can correct any time by hand.
+2. **Finds the 8 runs and 8 stations**, from the laps you pressed or, without them, from your pace. You can correct any time by hand, and change the names of the stations.
 3. **Makes a pacing plan** with a target for each run and station, for the finish time you want. It starts from how you shared out your time in that race, and you can change it.
 4. **Draws a card** to save and share, like the one above.
 

@@ -104,7 +104,9 @@ async function animation(page: Cdp): Promise<Buffer> {
   await scrollTo("#splits", 12);
   await show(1800);
   await scrollTo("#plan", 12);
-  await show(1200);
+  await show(1000);
+  // With the field at the top, the 16 targets below change in sight.
+  await scrollTo("#target", 24);
   await touch("#target");
   await page.evaluate(typeInto("#target", TARGET));
   await show(1500);

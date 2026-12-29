@@ -190,6 +190,13 @@ legend {
   font-variant-numeric: tabular-nums;
 }
 
+.rows input.name {
+  flex: 1;
+  width: 0;
+  max-width: 14rem;
+  text-align: left;
+}
+
 .field input {
   width: 7rem;
   text-align: right;
@@ -262,6 +269,14 @@ td {
 th:first-child,
 td:first-child {
   text-align: left;
+}
+
+/* The names of the stations take what the times leave. */
+#targets .name {
+  width: 50%;
+  padding-left: 1rem;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 tbody th {

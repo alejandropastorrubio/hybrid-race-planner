@@ -102,7 +102,8 @@ function togetherDensity(seconds: number, runs: number, running: number, station
   return density;
 }
 
-const cost = (probability: number) => -Math.log(Math.max(probability, 1e-30));
+/** The cost of something with this probability: the less likely, the higher. */
+export const cost = (probability: number) => -Math.log(Math.max(probability, 1e-30));
 
 /** The costs of every line-up, one set for each typical run time worth trying. */
 export function* timeCosts(laps: readonly Lap[]): Generator<LineUpCosts & { typicalRun: number }> {

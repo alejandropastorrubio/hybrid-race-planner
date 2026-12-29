@@ -1,6 +1,7 @@
 // Measures splitsFromLaps when lap presses are missing, extra, or both, with
-// and without distance. The tests use a sample of the files. This prints the
-// tables of docs/accuracy.md, in about a minute:
+// and without distance, and how much of it depends on the heart rate. The tests
+// use a sample of the files. This prints the tables of docs/accuracy.md, in
+// about two minutes:
 //
 //   PRESS_FILES=50 npx vitest run tests/splits-laps-presses.test.ts --silent=false
 
@@ -9,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SEED,
   SCENARIOS,
+  STATIONS,
   mulberry32,
   scenarioSeed,
   simulate,
@@ -23,14 +25,19 @@ import { raceOrder, type Activity, type Lap } from "../src/types";
 /** A boundary further off than this means the laps were lined up wrongly. */
 const WRONG_SECONDS = 60;
 const FILES_PER_SCENARIO = Number(process.env.PRESS_FILES ?? 6);
+/** Fewer for the heart rate, which reads every file six times. */
+const HEART_RATE_FILES = Number(process.env.PRESS_FILES ?? 2);
 
 type Distance = "recorded" | "zero" | "absent";
+/** "simple" is the heart rate of the synthetic files. See harderHeartRate for the other model. */
+type HeartRate = "simple" | "harder" | "none";
 
-function toActivity(sim: Simulation, laps: Lap[], distance: Distance): Activity {
+function toActivity(sim: Simulation, laps: Lap[], distance: Distance, heartRate: HeartRate = "simple"): Activity {
+  const harder = heartRate === "harder" ? harderHeartRate(sim) : [];
   return {
-    points: sim.samples.map((s) => ({
+    points: sim.samples.map((s, i) => ({
       time: s.time,
-      heartRate: s.heartRate,
+      ...(heartRate === "none" ? {} : { heartRate: harder[i] ?? s.heartRate }),
       ...(distance === "recorded" ? { distance: s.metres } : distance === "zero" ? { distance: 0 } : {}),
     })),
     laps,
@@ -65,6 +72,46 @@ function variedScenario(seed: number): Scenario {
   };
 }
 
+/**
+ * A heart rate that is harder to read than the one of the synthetic files. It
+ * moves more from one segment to the next (spread 6%), takes 45 s instead of 30
+ * to follow the effort, the warm-up and the cool-down are closer to the race
+ * (78% and 70% of the maximum instead of 68% and 60%), it takes 90 s to
+ * recover, and the reading wanders by a few beats. Assumptions too.
+ */
+function harderHeartRate(sim: Simulation): number[] {
+  const rng = mulberry32(sim.seed + 13);
+  const normal = () => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+  const { maxHeartRate, restingHeartRate } = sim.scenario;
+  const targets = sim.segments.map((s) => {
+    const share = s.kind === "run" ? 0.84 + 0.01 * s.index : STATIONS[s.index - 1]!.heartRateShare;
+    return maxHeartRate * Math.min(1, share * (1 + 0.06 * normal()));
+  });
+  let heartRate = restingHeartRate;
+  let wander = 0;
+  let previous = 0;
+  return sim.samples.map(({ time }) => {
+    const i = sim.segments.findIndex((s) => time >= s.start && time < s.end);
+    const after = time >= sim.raceEnd;
+    const target = after ? 0.7 * maxHeartRate : (targets[i] ?? 0.78 * maxHeartRate);
+    heartRate += (target - heartRate) * (1 - Math.exp((previous - time) / (after ? 90 : 45)));
+    wander = 0.95 * wander + normal();
+    previous = time;
+    return Math.round(heartRate + wander + 1.5 * normal());
+  });
+}
+
+/** The same race, with the athlete standing still for a while before stopping the watch. For races without a cool-down. */
+function standAfterFinish(sim: Simulation, seconds: number): Simulation {
+  const samples = [...sim.samples];
+  const last = samples.at(-1)!;
+  const rest = 0.6 * sim.scenario.maxHeartRate;
+  for (let t = sim.scenario.sampleSeconds; t <= seconds; t += sim.scenario.sampleSeconds) {
+    samples.push({ ...last, time: last.time + t, heartRate: Math.round(rest + (last.heartRate - rest) * Math.exp(-t / 30)) });
+  }
+  return { ...sim, samples, totalSeconds: samples.at(-1)!.time };
+}
+
 /** Removes one press between two segments: the two laps become one. Never the race start or end. */
 function missPress(laps: Lap[], sim: Simulation, rng: () => number): Lap[] {
   const inside = laps
@@ -90,6 +137,11 @@ function pressTwice(laps: Lap[], rng: () => number): Lap[] {
   return [...laps.slice(0, i), { start: lap.start, end: cut }, { start: cut, end: lap.end }, ...laps.slice(i + 1)];
 }
 
+interface File {
+  sim: Simulation;
+  laps: Lap[];
+}
+
 type Case = { name: string; laps: (sim: Simulation, rng: () => number) => Lap[] };
 
 const CASES: Case[] = [
@@ -101,18 +153,37 @@ const CASES: Case[] = [
   { name: "1 missed and 1 pressed twice", laps: (sim, rng) => pressTwice(missPress(sim.laps, sim, rng), rng) },
 ];
 
-interface File {
-  sim: Simulation;
-  laps: Lap[];
-}
-
-function files(population: "fixed" | "varied", { laps }: Case): File[] {
+function files(population: "fixed" | "varied", { laps }: Case, perScenario = FILES_PER_SCENARIO): File[] {
   const out: File[] = [];
   for (let position = 0; position < FIXED.length; position++) {
-    for (let k = 0; k < FILES_PER_SCENARIO; k++) {
+    for (let k = 0; k < perScenario; k++) {
       const seed = scenarioSeed(DEFAULT_SEED + 5000 + k, position);
       const sim = simulate(population === "fixed" ? FIXED[position]! : variedScenario(seed + 7), seed);
       out.push({ sim, laps: laps(sim, mulberry32(seed + 11)) });
+    }
+  }
+  return out;
+}
+
+/**
+ * The two endings that look the same without heart rate: one lap too many, and
+ * no distance in it. Both on the same races, none with a cool-down.
+ */
+function endings(population: "fixed" | "varied"): { pressInLastStation: File[]; standingAfterFinish: File[] } {
+  const out = { pressInLastStation: [] as File[], standingAfterFinish: [] as File[] };
+  for (let position = 0; position < FIXED.length; position++) {
+    for (let k = 0; k < HEART_RATE_FILES; k++) {
+      const seed = scenarioSeed(DEFAULT_SEED + 5000 + k, position);
+      const scenario = population === "fixed" ? FIXED[position]! : variedScenario(seed + 7);
+      const sim = simulate({ ...scenario, cooldownLoops: 0 }, seed);
+      const rng = mulberry32(seed + 17);
+      const last = sim.laps.at(-1)!;
+      const before = sim.laps.slice(0, -1);
+      const cut = Math.round(last.start + (0.2 + 0.6 * rng()) * (last.end - last.start));
+      out.pressInLastStation.push({ sim, laps: [...before, { start: last.start, end: cut }, { start: cut, end: last.end }] });
+      const longer = standAfterFinish(sim, 60 + Math.floor(241 * rng()));
+      const press = sim.raceEnd + Math.floor(7 * rng());
+      out.standingAfterFinish.push({ sim: longer, laps: [...before, { start: last.start, end: press }, { start: press, end: longer.totalSeconds }] });
     }
   }
   return out;
@@ -136,7 +207,7 @@ function warned(result: LapSplits, index: number): boolean {
   return result.warnings.some((w) => w.code === "impossible-time" && w.segment.kind === "run" && w.segment.index === index);
 }
 
-function measure(set: File[], distance: Distance): Score {
+function measure(set: File[], distance: Distance, heartRate?: HeartRate): Score {
   const score: Score = {
     files: set.length,
     noResult: 0,
@@ -150,7 +221,7 @@ function measure(set: File[], distance: Distance): Score {
     estimated: [],
   };
   for (const { sim, laps } of set) {
-    const result = splitsFromLaps(toActivity(sim, laps, distance));
+    const result = splitsFromLaps(toActivity(sim, laps, distance, heartRate));
     if (!result) {
       score.noResult++;
       score.wrong++;
@@ -193,7 +264,7 @@ describe("measured error with missed and extra presses", () => {
           ].join("\n"),
         );
         // Shares a little above the measured ones, as a guard against regressions.
-        const allowed = distance === "recorded" ? [0, 0.02, 0.1, 0, 0.12, 0.02] : [0, 0.1, 0.1, 0, 0.25, 0.1];
+        const allowed = distance === "recorded" ? [0, 0.02, 0.02, 0, 0.06, 0.02] : [0, 0.06, 0.02, 0, 0.12, 0.06];
         rows.forEach(({ name, score }, i) => {
           expect(score.noResult, name).toBe(0);
           expect(score.wrong / score.files, name).toBeLessThanOrEqual(allowed[i]!);
@@ -204,6 +275,38 @@ describe("measured error with missed and extra presses", () => {
       });
     }
   }
+});
+
+describe("how much depends on the heart rate", () => {
+  it("measures every case without it, with the simple model and with the harder one", { timeout: 240_000 }, () => {
+    const populations = ["fixed", "varied"] as const;
+    const ends = populations.map(endings);
+    const cases = [
+      ...CASES.map((c) => ({ name: c.name, set: populations.flatMap((p) => files(p, c, HEART_RATE_FILES)) })),
+      { name: "1 extra, in the last station", set: ends.flatMap((e) => e.pressInLastStation) },
+      { name: "Finish pressed, then standing still", set: ends.flatMap((e) => e.standingAfterFinish) },
+    ];
+    const kinds = ["none", "simple", "harder"] as const;
+    const rows = cases.map(({ name, set }) => ({
+      name,
+      files: set.length,
+      scores: (["recorded", "zero"] as const).map((distance) => kinds.map((kind) => measure(set, distance, kind))),
+    }));
+    console.log(
+      [
+        "| Case | Files | With distance: none / simple / harder | Without distance: none / simple / harder |",
+        "| --- | --- | --- | --- |",
+        ...rows.map(({ name, files, scores }) => `| ${name} | ${files} | ${scores.map((s) => s.map((x) => x.wrong).join(" / ")).join(" | ")} |`),
+      ].join("\n"),
+    );
+    for (const { name, scores } of rows) {
+      for (const [none, simple, harder] of scores as Array<[Score, Score, Score]>) {
+        expect(simple.wrong, name).toBeLessThanOrEqual(none.wrong);
+        expect(harder.wrong, name).toBeLessThanOrEqual(none.wrong);
+        for (const score of [none, simple, harder]) expect(score.wrongConfident, name).toBe(0);
+      }
+    }
+  });
 });
 
 /** Laps one after another from 0, with these durations. */

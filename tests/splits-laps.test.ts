@@ -112,6 +112,16 @@ describe("splitsFromLaps edge cases", () => {
     expect(splitsFromLaps({ points: [], laps: [{ start: 0, end: 3600 }] })).toBeNull();
   });
 
+  it("ends a lap where the next one starts when a damaged file has them overlap", () => {
+    const sim = simulate(SCENARIOS[0]!, scenarioSeed(DEFAULT_SEED, 0));
+    const clean = toActivity(sim);
+    const expected = splitsFromLaps(clean);
+    // Each lap runs 40 s into the next, and one more lap covers the whole race.
+    const overlapping = clean.laps.map((lap, i, all) => ({ start: lap.start, end: i < all.length - 1 ? lap.end + 40 : lap.end }));
+    const whole = { start: 0, end: sim.totalSeconds };
+    for (const laps of [overlapping, [whole, ...clean.laps]]) expect(splitsFromLaps({ ...clean, laps })).toEqual(expected);
+  });
+
   it("ignores laps of zero length", () => {
     const sim = simulate(SCENARIOS[0]!, scenarioSeed(DEFAULT_SEED, 0));
     const activity = toActivity(sim);
@@ -181,9 +191,9 @@ describe("splitsFromLaps edge cases", () => {
 describe("measured error on simulated files with laps", () => {
   const SEEDS = 50;
   // allowedWrong is the measured count, kept as a guard against regressions.
-  // The known failure: an extra press during the last station looks like a
-  // lap after the race (the station adds no distance). More cases, also
-  // without distance, are in splits-laps-presses.test.ts.
+  // An extra press during the last station looks like a lap after the race (the
+  // station adds no distance), and only the heart rate tells them apart. More
+  // cases, also without distance or heart rate, are in splits-laps-presses.test.ts.
   const variants: Array<{
     name: string;
     allowedWrong: number;
@@ -215,7 +225,7 @@ describe("measured error on simulated files with laps", () => {
     },
     {
       name: "1 extra press",
-      allowedWrong: 14,
+      allowedWrong: 1,
       make: (scenario, seed) => {
         const sim = simulate(scenario, seed);
         return { sim, activity: withExtraPress(toActivity(sim), mulberry32(seed + 3)) };

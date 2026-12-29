@@ -304,6 +304,16 @@ button,
   cursor: pointer;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.actions > * {
+  flex: 1 1 9rem;
+}
+
 /* A second choice next to a main one. */
 button.secondary {
   background: transparent;

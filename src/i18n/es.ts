@@ -63,6 +63,8 @@ export const es: Record<MessageKey, string> = {
   assumptionStationWeight: "Peso de la estación {n}",
   makeCard: "Crea la tarjeta",
   saveCard: "Guarda la imagen",
+  shareCard: "Comparte la imagen",
+  errorShare: "No se ha podido compartir la imagen. Guárdala y envíala desde tus fotos.",
   targetsTitle: "Objetivo de cada carrera y estación",
   targetNumber: "Número",
   runsColumn: "Carreras + transición",

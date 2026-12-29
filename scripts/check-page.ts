@@ -439,6 +439,61 @@ async function checkSettings(port: number, origin: string): Promise<string[]> {
   return problems;
 }
 
+/** The button that shares the card: only where the browser can share files, and without a request. */
+async function checkShare(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  // Chrome on a computer without a share sheet, one that shares only links, and one that shares files.
+  for (const [what, canShare, expected] of [
+    ["no sharing", null, false],
+    ["links only", "() => false", false],
+    ["files", "(data) => data.files.length === 1 && data.files[0].type === 'image/png'", true],
+  ] as const) {
+    const page = await openPage(port, origin);
+    const loaded = page.events.length;
+    await page.evaluate(
+      canShare === null
+        ? "delete Navigator.prototype.share; delete Navigator.prototype.canShare"
+        : `window.shared = []; window.answer = null;
+           Object.defineProperty(navigator, "canShare", { value: ${canShare} });
+           Object.defineProperty(navigator, "share", { value: async (data) => {
+             const image = await createImageBitmap(data.files[0]);
+             window.shared.push([Object.keys(data).join(), data.files[0].name, image.width, image.height].join(" "));
+             if (window.answer) throw new DOMException("no", window.answer);
+           } })`,
+    );
+    await page.evaluate(typeInto("#language", "en", "change"));
+    await setFile(page, join(fixtures, "synthetic/race-fast.laps.tcx"));
+    await page.waitFor("!document.getElementById('splits').hidden", "the splits");
+    await page.evaluate("document.getElementById('make').click()");
+    await page.waitFor("!document.getElementById('card').hidden", "the card");
+    const shown = await page.evaluate<boolean>("document.getElementById('share').checkVisibility()");
+    if (shown !== expected) problems.push(`with ${what}, the share button is ${shown ? "shown" : "hidden"}`);
+    if (expected) {
+      const error = () => page.evaluate<string>("document.getElementById('share-error').textContent");
+      const tap = async (answer: string | null, times: number) => {
+        await page.evaluate(`window.answer = ${JSON.stringify(answer)}; document.getElementById('share').click()`);
+        await page.waitFor(`window.shared.length === ${times}`, "the share sheet");
+        await sleep(50);
+      };
+      await tap(null, 1);
+      const [given] = await page.evaluate<string[]>("window.shared");
+      if (given !== "files race-card.png 1080 1350") problems.push(`the sheet got "${given}"`);
+      await tap("AbortError", 2);
+      if ((await error()) !== "") problems.push(`closing the sheet shows "${await error()}"`);
+      await tap("NotAllowedError", 3);
+      if (!(await error()).startsWith("The image could not be shared.")) problems.push(`a failed share shows "${await error()}"`);
+      if (options.screenshots) await screenshot(page, "share");
+      const width = await page.evaluate<number>("document.documentElement.scrollWidth");
+      if (width > 375) problems.push(`the page is ${width} px wide at 375 px`);
+      await tap(null, 4);
+      if ((await error()) !== "") problems.push("the error stays after sharing");
+    }
+    problems.push(...(await requestProblems(page, origin, loaded)));
+    page.close();
+  }
+  return problems;
+}
+
 async function screenshot(page: Cdp, name: string): Promise<void> {
   mkdirSync(options.screenshots as string, { recursive: true });
   const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: true, format: "png" });
@@ -580,6 +635,7 @@ try {
     for (const test of CASES) report(`${test.file} -> ${test.expect}`, await checkCase(chrome.port, origin, test));
     report("one tap on the invented race, then a file", await checkExample(chrome.port, origin));
     report("the plan follows the race, and what the user types stays", await checkSettings(chrome.port, origin));
+    report("the share button, where files can be shared", await checkShare(chrome.port, origin));
     report("from a file to the card with the keyboard only", await checkKeyboard(chrome.port, origin));
     console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
   }

@@ -654,6 +654,8 @@ ui.language.addEventListener("change", () => {
   ui.fileStatus.textContent = "";
   applyTexts();
   if (!ui.card.hidden) refreshCard();
+  // With a time half typed it cannot be drawn in the new language, so it goes until the time is right.
+  if (ui.card.inert) hideCard();
 });
 
 ui.file.addEventListener("change", () => {
@@ -686,3 +688,13 @@ for (const input of settingInputs()) {
 }
 resetSettings();
 applyTexts();
+
+// From the second visit on, the page opens without a connection. The first
+// visit goes first: the copy is made once everything has loaded.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Some private windows refuse it. The page works the same with a connection.
+    });
+  });
+}

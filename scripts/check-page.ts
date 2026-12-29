@@ -13,6 +13,7 @@ import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { type Cdp, openPage, serve, served, setFile, startChrome, typeInto } from "./browser.ts";
+import { checkOffline } from "./check-offline.ts";
 
 const { values: options } = parseArgs({
   options: {
@@ -25,8 +26,8 @@ const fixtures = resolve(import.meta.dirname, "..", "tests", "fixtures");
 
 /** The invented race, the only file the page may ask for after it has loaded. */
 const EXAMPLE = "/example-race.xml";
-/** Chrome asks for the icon when it likes. */
-const ICON = "/icon.svg";
+/** What Chrome asks for by itself, when it likes: the icon, and what it needs to open the page without a connection. */
+const BY_THE_BROWSER = ["/icon.svg", "/manifest.webmanifest", "/sw.js"];
 
 interface Case {
   /** Path under tests/fixtures, or only a name when `content` is given. */
@@ -189,7 +190,7 @@ async function requestProblems(page: Cdp, origin: string, loaded: number, allowe
   for (const { i, url } of requests) {
     if (url.startsWith("blob:") || url.startsWith("data:")) continue;
     if (!url.startsWith(origin)) problems.push(`request outside the site: ${url}`);
-    if (i >= loaded && ![ICON, ...allowed].some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
+    if (i >= loaded && ![...BY_THE_BROWSER, ...allowed].some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
   }
   for (const blocked of await page.evaluate<string[]>("window.__blocked")) {
     problems.push(`request blocked by the content security policy: ${blocked}`);
@@ -528,8 +529,11 @@ async function checkLook(port: number, origin: string): Promise<string[]> {
   await page.evaluate(typeInto("#split-1", "9:"));
   await page.waitFor("document.getElementById('card').inert", "the card to wait for a half-typed time");
   if ((await src()) !== first) problems.push("a half-typed time changes the card");
+  await page.evaluate(typeInto("#language", "es", "change"));
+  if ((await box("#card")).shown) problems.push("a card that cannot be drawn again stays in the old language");
+  await page.evaluate(typeInto("#language", "en", "change"));
   await page.evaluate(typeInto("#split-1", "9:00"));
-  await page.waitFor(`!document.getElementById("card").inert && document.getElementById("card-image").src !== ${JSON.stringify(first)}`, "the card to follow the times");
+  await page.waitFor(`!document.getElementById("card").inert && !document.getElementById("card").hidden && document.getElementById("card-image").src !== ${JSON.stringify(first)}`, "the card to follow the times");
   const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
   if (!alt.includes("Finish time 1:10:48")) problems.push(`after a correction the text of the card is "${alt}"`);
 
@@ -652,6 +656,7 @@ try {
     ["the names of the stations, usual and changed", () => checkNames(chrome.port, origin)],
     ["the look: a phone, a computer and the card next to the times", () => checkLook(chrome.port, origin)],
     ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
+    ["without a connection, and with a new version", () => checkOffline(chrome.port)],
     ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
   ];
   // Four at a time. A check that breaks is reported like one that fails, and the rest go on.

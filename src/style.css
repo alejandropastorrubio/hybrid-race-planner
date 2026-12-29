@@ -375,6 +375,11 @@ legend {
   font-variant-numeric: tabular-nums;
 }
 
+/* A name needs the room that two columns would share. */
+#name-list {
+  grid-template-columns: 1fr;
+}
+
 .rows input.name {
   flex: 1;
   width: 0;

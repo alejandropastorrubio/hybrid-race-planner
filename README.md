@@ -23,7 +23,7 @@ If it cannot find the race, it says what the watch did not record and lets you t
 
 A run here goes from the start line, or from leaving a station, to entering the next station. It includes the walk through the transition area, the space between the running track and the stations, so it is longer than your time for 1 km.
 
-It works in Spanish, Catalan and English. **Your file never leaves your device**: everything runs in the browser, with no server and no account.
+It works in Spanish, Catalan and English. **Your file never leaves your device**: everything runs in the browser, with no server and no account. After the first visit it also opens without a connection, and a phone can keep it on its home screen.
 
 ## Does it work?
 

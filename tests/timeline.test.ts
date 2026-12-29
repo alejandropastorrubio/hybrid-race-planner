@@ -54,7 +54,7 @@ describe("heart rate", () => {
     const start = 900;
     const samples = pulse(0, start + TOTAL + 600, (t) => (t < start || t > start + TOTAL ? 80 : t < start + TOTAL / 2 ? 140 : 180));
     const { heartRate } = timeline(TIMES, start, samples)!;
-    expect(heartRate).toMatchObject({ lowest: 140, highest: 180 });
+    expect(heartRate!.highest).toBe(180);
     expect(heartRate!.average).toBeCloseTo(160, 0);
     expect(heartRate!.lines).toHaveLength(1);
     for (const { x, y } of heartRate!.lines[0]!) {
@@ -67,7 +67,7 @@ describe("heart rate", () => {
   it("stops the line where the watch lost the pulse", () => {
     const samples = [...pulse(0, 1000), ...pulse(1005, 1500, () => 0), ...pulse(1505, TOTAL, () => 160)];
     const { heartRate } = timeline(TIMES, 0, samples)!;
-    expect(heartRate!.lowest).toBe(150);
+    expect(heartRate!.average).toBeGreaterThan(150);
     expect(heartRate!.lines).toHaveLength(2);
     expect(heartRate!.lines[0]!.at(-1)!.x).toBeLessThanOrEqual(1000 / TOTAL);
     expect(heartRate!.lines[1]![0]!.x).toBeGreaterThanOrEqual(1500 / TOTAL);
@@ -79,8 +79,18 @@ describe("heart rate", () => {
     expect(timeline(TIMES, 10_000, pulse(0, 600))!.heartRate).toBeNull();
   });
 
-  it("draws a steady pulse in the middle, not at an edge", () => {
+  it("draws a steady pulse in the middle, and small changes as small", () => {
     for (const { y } of timeline(TIMES, 0, pulse(0, TOTAL))!.heartRate!.lines[0]!) expect(y).toBe(0.5);
+    const line = timeline(TIMES, 0, pulse(0, TOTAL, (t) => (t < TOTAL / 2 ? 150 : 152)))!.heartRate!.lines[0]!;
+    const heights = line.map(({ y }) => y);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeCloseTo(0.1, 6);
+  });
+
+  it("does not let the calm start flatten the rest of the race", () => {
+    const line = timeline(TIMES, 0, pulse(0, TOTAL, (t) => (t < 60 ? 70 : t < TOTAL / 2 ? 150 : 180)))!.heartRate!.lines[0]!;
+    expect(line[0]!.y).toBe(0);
+    const [first, second] = [line[30]!.y, line[90]!.y];
+    expect(second - first).toBeGreaterThan(0.9);
   });
 
   it("keeps the line short for a long file", () => {

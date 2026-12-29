@@ -32,10 +32,9 @@ export interface TimelinePiece {
 
 export interface HeartRateLine {
   /** Beats per minute, over the readings of the race. */
-  lowest: number;
   highest: number;
   average: number;
-  /** One line for each stretch without a gap. `x` goes from 0 to 1 in time, `y` from 0 (lowest) to 1 (highest). */
+  /** One line for each stretch without a gap. `x` goes from 0 to 1 in time, `y` from 0 (bottom) to 1 (top). */
   lines: Array<Array<{ x: number; y: number }>>;
 }
 
@@ -51,6 +50,13 @@ export interface Timeline {
 const LINE_POINTS = 120;
 /** Without a reading for this long, the line stops instead of guessing. */
 const GAP_SECONDS = 60;
+/**
+ * Part of the line that may lie at the bottom edge. The pulse starts the race
+ * far below the rest, and on a scale that shows it whole nothing else moves.
+ */
+const LOW_PART = 0.05;
+/** The least the scale covers, so that a steady pulse does not look like a mountain range. */
+const LEAST_BEATS = 20;
 // 16 pieces of just under an hour, the most the page takes, are 16 hours.
 const TICK_MINUTES = [5, 10, 15, 20, 30, 60, 120, 240];
 const MOST_TICKS = 5;
@@ -85,24 +91,16 @@ function heartRateLine(samples: readonly HeartRateSample[], start: number, total
   // Some watches write 0 while they look for the pulse.
   const inRace = samples.filter(({ time, bpm }) => bpm > 0 && time >= start && time <= start + totalSeconds);
   if (inRace.length < 2) return null;
-  let [lowest, highest, sum] = [Infinity, -Infinity, 0];
-  for (const { bpm } of inRace) {
-    lowest = Math.min(lowest, bpm);
-    highest = Math.max(highest, bpm);
-    sum += bpm;
-  }
 
   // The mean of the readings in each small stretch of the race.
   const stretch = totalSeconds / LINE_POINTS;
-  const lines: HeartRateLine["lines"] = [];
-  let previous = -Infinity;
+  const lines: Array<Array<{ x: number; bpm: number }>> = [];
   let group: HeartRateSample[] = [];
   let groupStretch = -1;
-  const height = (bpm: number) => (highest === lowest ? 0.5 : (bpm - lowest) / (highest - lowest));
+  let previous = -Infinity;
   const closeGroup = () => {
     if (group.length === 0) return;
-    const mean = (of: (sample: HeartRateSample) => number) => group.reduce((a, sample) => a + of(sample), 0) / group.length;
-    lines.at(-1)!.push({ x: (mean(({ time }) => time) - start) / totalSeconds, y: height(mean(({ bpm }) => bpm)) });
+    lines.at(-1)!.push({ x: (mean(group.map(({ time }) => time)) - start) / totalSeconds, bpm: mean(group.map(({ bpm }) => bpm)) });
     group = [];
   };
   for (const sample of inRace) {
@@ -118,13 +116,22 @@ function heartRateLine(samples: readonly HeartRateSample[], start: number, total
     previous = sample.time;
   }
   closeGroup();
+
+  const levels = lines.flat().map(({ bpm }) => bpm).sort((a, b) => a - b);
+  let [bottom, top] = [levels[Math.floor(LOW_PART * levels.length)]!, levels.at(-1)!];
+  const missing = Math.max(0, LEAST_BEATS - (top - bottom)) / 2;
+  [bottom, top] = [bottom - missing, top + missing];
+  const height = (bpm: number) => Math.max(0, (bpm - bottom) / (top - bottom));
   return {
-    lowest: Math.round(lowest),
-    highest: Math.round(highest),
-    average: Math.round(sum / inRace.length),
+    highest: Math.round(inRace.reduce((most, { bpm }) => Math.max(most, bpm), 0)),
+    average: Math.round(mean(inRace.map(({ bpm }) => bpm))),
     // One point alone draws nothing.
-    lines: lines.filter((line) => line.length > 1),
+    lines: lines.filter((line) => line.length > 1).map((line) => line.map(({ x, bpm }) => ({ x, y: height(bpm) }))),
   };
+}
+
+function mean(values: readonly number[]): number {
+  return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
 export interface TimelineFacts {

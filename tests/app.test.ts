@@ -228,7 +228,7 @@ describe("a synthetic file all the way to a card", () => {
       measureText: (text) => ({ width: text.length * 20 }),
     };
     drawCard(canvas, model, "es");
-    expect(texts).toContain("Carrera 1");
-    expect(texts).toContain("Estación 8");
+    expect(texts).toContain("Carreras +");
+    expect(texts).toContain("Wall balls");
   });
 });

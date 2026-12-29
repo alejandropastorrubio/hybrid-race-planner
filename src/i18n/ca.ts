@@ -4,7 +4,10 @@ import type { MessageKey } from "./en";
 export const ca: Record<MessageKey, string> = {
   appTitle: "Splitbrief",
   pageTitle: "Splitbrief: parcials i pla per a curses híbrides",
-  appTagline: "Planifica i analitza una cursa de 8 km corrent i 8 estacions d'exercici.",
+  introTitle: "Mira on vas guanyar i perdre temps a la teva cursa",
+  appTagline:
+    "Carrega el fitxer del rellotge i tindràs el temps de cada tram corrent i de cada estació, un pla de ritme i una targeta per compartir. Per a curses de 8 km corrent i 8 estacions d'exercici.",
+  exampleCaption: "Targeta d'exemple, d'una cursa inventada",
   privacyNote: "El teu fitxer es llegeix en aquest dispositiu i no es puja mai.",
   language: "Idioma",
   loadFile: "Carrega un fitxer del rellotge (FIT, TCX o GPX)",

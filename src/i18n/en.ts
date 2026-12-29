@@ -3,7 +3,10 @@
 export const en = {
   appTitle: "Splitbrief",
   pageTitle: "Splitbrief: splits and a plan for hybrid races",
-  appTagline: "Plan and review a race of 8 km of running and 8 workout stations.",
+  introTitle: "See where you won and lost time in your race",
+  appTagline:
+    "Load the file from your watch and get the time of each run and each station, a pacing plan and a card to share. For races of 8 km of running and 8 workout stations.",
+  exampleCaption: "Example card, from an invented race",
   privacyNote: "Your file is read on this device and never uploaded.",
   language: "Language",
   loadFile: "Load a watch file (FIT, TCX or GPX)",

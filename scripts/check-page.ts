@@ -25,6 +25,8 @@ const fixtures = resolve(import.meta.dirname, "..", "tests", "fixtures");
 
 /** The invented race, the only file the page may ask for after it has loaded. */
 const EXAMPLE = "/example-race.xml";
+/** Chrome asks for the icon when it likes. */
+const ICON = "/icon.svg";
 
 interface Case {
   /** Path under tests/fixtures, or only a name when `content` is given. */
@@ -187,7 +189,7 @@ async function requestProblems(page: Cdp, origin: string, loaded: number, allowe
   for (const { i, url } of requests) {
     if (url.startsWith("blob:") || url.startsWith("data:")) continue;
     if (!url.startsWith(origin)) problems.push(`request outside the site: ${url}`);
-    if (i >= loaded && !allowed.some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
+    if (i >= loaded && ![ICON, ...allowed].some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
   }
   for (const blocked of await page.evaluate<string[]>("window.__blocked")) {
     problems.push(`request blocked by the content security policy: ${blocked}`);
@@ -472,9 +474,86 @@ async function checkShare(port: number, origin: string): Promise<string[]> {
   return problems;
 }
 
-async function screenshot(page: Cdp, name: string): Promise<void> {
+/**
+ * The list in docs/look.md, as far as a script can read it: what is in sight on
+ * the first screen of a phone and of a computer, and a card next to the times
+ * that follows them on a wide screen.
+ */
+async function checkLook(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const size = (width: number, height: number) =>
+    page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+  const box = (selector: string) =>
+    page.evaluate<{ left: number; right: number; top: number; bottom: number; shown: boolean }>(
+      `(() => { const e = document.querySelector("${selector}"); const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom, shown: e.checkVisibility() }; })()`,
+    );
+  const inBothThemes = async (name: string) => {
+    if (!options.screenshots) return;
+    for (const theme of ["light", "dark"]) {
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+      await screenshot(page, `look-${name}-${theme}`, false);
+    }
+  };
+  const phone = () => size(375, 812);
+  const computer = () => size(1280, 800);
+  const src = () => page.evaluate<string>("document.getElementById('card-image').src");
+
+  await phone();
+  for (const language of ["es", "ca", "en"]) {
+    await page.evaluate(typeInto("#language", language, "change"));
+    for (const selector of ["h1", "#file", "#example"]) {
+      if ((await box(selector)).bottom > 812) problems.push(`in ${language}, ${selector} is not on the first screen of a phone`);
+    }
+    if ((await box("#example-card canvas")).top > 812 - 60) problems.push(`in ${language}, the first screen of a phone shows nothing of the example card`);
+  }
+  await inBothThemes("first-375");
+  await computer();
+  const [intro, example] = [await box(".intro"), await box("#example-card canvas")];
+  if (example.bottom > 800) problems.push("the first screen of a computer cuts the example card");
+  if (example.left < intro.right) problems.push("the example card covers the title");
+  await inBothThemes("first-1280");
+
+  // With a race the card comes by itself, next to the times.
+  await page.evaluate("document.getElementById('example').click()");
+  await page.waitFor("!document.getElementById('card').hidden", "the card without pressing the button");
+  if ((await box("#example-card")).shown) problems.push("the example card stays with a race");
+  const [times, card] = [await box("#splits"), await box("#card")];
+  if (card.left < times.right || card.top > times.bottom) problems.push("on a wide screen the card is not next to the times");
+  await page.evaluate("scrollTo(0, 700)");
+  const scrolled = await box("#card");
+  if (scrolled.top < 0 || scrolled.bottom > 800) problems.push(`on a wide screen the card scrolls away: from ${scrolled.top} to ${scrolled.bottom}`);
+  await inBothThemes("race-1280");
+  const first = await src();
+  await page.evaluate(typeInto("#split-1", "9:"));
+  await page.waitFor("document.getElementById('card').inert", "the card to wait for a half-typed time");
+  if ((await src()) !== first) problems.push("a half-typed time changes the card");
+  await page.evaluate(typeInto("#split-1", "9:00"));
+  await page.waitFor(`!document.getElementById("card").inert && document.getElementById("card-image").src !== ${JSON.stringify(first)}`, "the card to follow the times");
+  const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
+  if (!alt.includes("Finish time 1:10:48")) problems.push(`after a correction the text of the card is "${alt}"`);
+
+  await phone();
+  await inBothThemes("race-375");
+  await page.evaluate(typeInto("#split-1", "8:00"));
+  if ((await box("#card")).shown) problems.push("on a phone an old card stays after a correction");
+  for (const [width, height] of [[320, 640], [375, 812], [600, 900], [959, 700], [960, 700], [1280, 800]] as const) {
+    await size(width, height);
+    const needed = await page.evaluate<number>("document.documentElement.scrollWidth");
+    if (needed > width) problems.push(`the page is ${needed} px wide at ${width} px`);
+  }
+  // A file that cannot be read brings the first screen back.
+  await setFile(page, join(fixtures, "synthetic/race-fast.truth.json"));
+  await page.waitFor("document.getElementById('file-error').textContent !== ''", "the error");
+  if ((await box("#card")).shown || !(await box("#example-card")).shown) problems.push("after an error the page does not go back to the example card");
+  page.close();
+  return problems;
+}
+
+/** A picture of the whole page, or only of what is on the screen. */
+async function screenshot(page: Cdp, name: string, whole = true): Promise<void> {
   mkdirSync(options.screenshots as string, { recursive: true });
-  const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: true, format: "png" });
+  const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: whole, format: "png" });
   writeFileSync(join(options.screenshots as string, `${name}.png`), Buffer.from(shot.data, "base64"));
 }
 
@@ -529,8 +608,10 @@ async function checkKeyboard(port: number, origin: string): Promise<string[]> {
   await page.evaluate("document.activeElement.select()");
   await page.send("Input.insertText", { text: "1:05:00" });
   await tabTo("make", 8);
+  const pressed = Date.now();
   await press("Enter", 13, "\r");
   await page.waitFor("!document.getElementById('card').hidden", "the card");
+  if (Date.now() - pressed > 2000) problems.push(`after typing, the card took ${Date.now() - pressed} ms`);
   if ((await focused()) !== "card-title") problems.push(`the card did not get the focus: ${await focused()}`);
   await press("Tab", 9);
   if ((await focused()) !== "save") problems.push(`the button after the card is ${await focused()}`);
@@ -569,6 +650,7 @@ try {
     ["one tap on the invented race, then a file", () => checkExample(chrome.port, origin)],
     ["the plan follows the race, and what the user types stays", () => checkSettings(chrome.port, origin)],
     ["the names of the stations, usual and changed", () => checkNames(chrome.port, origin)],
+    ["the look: a phone, a computer and the card next to the times", () => checkLook(chrome.port, origin)],
     ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
     ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
   ];

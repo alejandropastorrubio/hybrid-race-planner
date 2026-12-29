@@ -41,3 +41,15 @@ describe.each([
     expect(contrast(colours[front]!, colours[back]!)).toBeGreaterThanOrEqual(least);
   });
 });
+
+// The band at the top has the same colours in both themes.
+describe("the band", () => {
+  const colours = theme(0);
+  it.each([
+    ["band-ink", 4.5],
+    ["band-muted", 4.5],
+    ["band-accent", 3],
+  ] as const)("%s has a contrast of at least %s:1", (front, least) => {
+    expect(contrast(colours[front]!, colours.band!)).toBeGreaterThanOrEqual(least);
+  });
+});

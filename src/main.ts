@@ -17,7 +17,8 @@ import {
   type PlanSettings,
   type RaceReading,
 } from "./app/session";
-import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
+import { exampleCard } from "./example-card";
+import { cardModel, differenceText, formatDuration, pngOf, renderCard, segmentLabel } from "./card";
 import { LANGUAGES, pickLanguage, t, type Language, type MessageKey, type Params } from "./i18n";
 import { PARSE_ERROR_TEXT } from "./i18n/parse-errors";
 import { canShareFile, cardFile, shareFile } from "./share";
@@ -31,7 +32,7 @@ import {
   type OwnStationNames,
 } from "./stations";
 import { timeline, timelineFacts, timelineSvg, type Timeline } from "./timeline";
-import { ParseError, raceOrder, SEGMENTS_PER_KIND, type SegmentKind } from "./types";
+import { ParseError, raceOrder, SEGMENTS_PER_KIND, type Plan, type SegmentKind } from "./types";
 
 const LANGUAGE_KEY = "language";
 const STATION_NAMES_KEY = "station-names";
@@ -82,6 +83,7 @@ const ui = {
   targetRows: element("target-rows"),
   planError: element("plan-error"),
   make: element<HTMLButtonElement>("make"),
+  exampleCard: element("example-card"),
   card: element("card"),
   cardTitle: element("card-title"),
   cardImage: element<HTMLImageElement>("card-image"),
@@ -161,6 +163,7 @@ function applyTexts(): void {
   }
   fillNames();
   applyNames();
+  drawExampleCard();
   const file = ui.file.files?.[0];
   if (file) ui.fileName.textContent = file.name;
   // Errors already shown are written again in the new language.
@@ -305,8 +308,7 @@ function setNames(names: OwnStationNames): void {
   state.ownNames = names;
   remember(STATION_NAMES_KEY, writeStationNames(names));
   applyNames();
-  // A card made before has the old names.
-  hideCard();
+  cardIsOld();
 }
 
 function splitInputs(): HTMLInputElement[] {
@@ -419,7 +421,7 @@ function readPlan(): ReturnType<typeof planFromInputs> {
 
 /** Shows the 16 targets for the plan as it is typed, and drops a card made from an older plan. */
 function updatePlan(): void {
-  hideCard();
+  cardIsOld();
   showPlanError(null);
   const result = readPlan();
   // Half-typed values are not an error yet: the message comes with the button.
@@ -542,20 +544,76 @@ function failLoad(key: MessageKey, params: Params = {}): void {
   showError(ui.fileError, key, params);
   ui.splits.hidden = true;
   ui.plan.hidden = true;
+  hideCard();
+  drawExampleCard();
 }
 
 // The card
 
+/** The card of the first screen. It gives way to the race of a file. */
+function drawExampleCard(): void {
+  ui.exampleCard.hidden = !ui.splits.hidden;
+  if (ui.exampleCard.hidden) return;
+  const canvas = renderCard(exampleCard(), state.language);
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", t(state.language, "exampleCaption"));
+  ui.exampleCard.querySelector("canvas")?.remove();
+  ui.exampleCard.prepend(canvas);
+}
+
+/** On a wide screen the card stands next to the times and follows them. */
+const wide = matchMedia("(min-width: 60rem)");
+let redraw: number | undefined;
+
 function hideCard(): void {
+  clearTimeout(redraw);
   ui.card.hidden = true;
+  ui.card.inert = false;
   if (state.cardUrl) URL.revokeObjectURL(state.cardUrl);
   state.cardUrl = null;
   state.cardFile = null;
   showError(ui.shareError, null);
 }
 
-/** Makes the card, and goes to it unless it is only drawn again in another language. */
-function makeCard(goToCard: boolean): void {
+/** The page changed, so the card is old. On a phone it goes away; on a wide screen it is drawn again when the typing stops. */
+function cardIsOld(): void {
+  if (!wide.matches) return hideCard();
+  clearTimeout(redraw);
+  redraw = window.setTimeout(refreshCard, 150);
+}
+
+/**
+ * Draws the card again, without a message when it cannot. While a time is half
+ * typed the last card stays, only paler and out of reach, as the bar does.
+ */
+function refreshCard(): void {
+  const { seconds, invalid } = readDurations(false);
+  const result = readPlan();
+  if (invalid.length > 0 || "error" in result) ui.card.inert = true;
+  else showCard(seconds as number[], result.plan);
+}
+
+function showCard(seconds: number[], plan: Plan): void {
+  const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds);
+  const model = cardModel(segments, plan, { heartRate: state.reading?.heartRate, invented: state.invented });
+  const canvas = renderCard(model, state.language, stationNames(state.language, state.ownNames));
+  hideCard();
+  state.cardFile = cardFile(pngOf(canvas), ui.save.download);
+  state.cardUrl = URL.createObjectURL(state.cardFile);
+  ui.cardImage.src = state.cardUrl;
+  ui.save.href = state.cardUrl;
+  ui.share.hidden = !canShareFile(navigator, state.cardFile);
+  ui.card.hidden = false;
+  ui.cardImage.alt = t(state.language, "cardAlt", {
+    finish: formatDuration(model.finishSeconds),
+    difference: differenceText(state.language, model.diffSeconds),
+    strongest: nameOf(model.strongest),
+    weakest: nameOf(model.weakest),
+  });
+}
+
+/** Makes the card and goes to it, or says what to fix first. */
+function makeCard(): void {
   const { seconds, invalid } = readDurations(true);
   if (invalid.length > 0) {
     showError(ui.splitsError, "errorDuration");
@@ -571,29 +629,10 @@ function makeCard(goToCard: boolean): void {
   }
   showPlanError(null);
 
-  const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds as number[]);
-  const model = cardModel(segments, result.plan, { heartRate: state.reading?.heartRate, invented: state.invented });
-  const canvas = renderCard(model, state.language, stationNames(state.language, state.ownNames));
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    hideCard();
-    state.cardUrl = URL.createObjectURL(blob);
-    ui.cardImage.src = state.cardUrl;
-    ui.save.href = state.cardUrl;
-    state.cardFile = cardFile(blob, ui.save.download);
-    ui.share.hidden = !canShareFile(navigator, state.cardFile);
-    ui.card.hidden = false;
-    ui.cardImage.alt = t(state.language, "cardAlt", {
-      finish: formatDuration(model.finishSeconds),
-      difference: differenceText(state.language, model.diffSeconds),
-      strongest: nameOf(model.strongest),
-      weakest: nameOf(model.weakest),
-    });
-    if (!goToCard) return;
-    ui.cardTitle.focus({ preventScroll: true });
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    ui.card.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
-  }, "image/png");
+  showCard(seconds as number[], result.plan);
+  ui.cardTitle.focus({ preventScroll: true });
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  ui.card.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: wide.matches ? "nearest" : "start" });
 }
 
 /** Opens the phone's own share sheet with the card. */
@@ -614,7 +653,7 @@ ui.language.addEventListener("change", () => {
   // Already announced, and the page shows the same text in the new language.
   ui.fileStatus.textContent = "";
   applyTexts();
-  if (!ui.card.hidden) makeCard(false);
+  if (!ui.card.hidden) refreshCard();
 });
 
 ui.file.addEventListener("change", () => {
@@ -623,7 +662,10 @@ ui.file.addEventListener("change", () => {
 });
 
 ui.example.addEventListener("click", () => void loadExample());
-ui.make.addEventListener("click", () => makeCard(true));
+ui.make.addEventListener("click", makeCard);
+wide.addEventListener("change", () => {
+  if (wide.matches && !ui.splits.hidden) refreshCard();
+});
 ui.share.addEventListener("click", () => void shareCard());
 ui.target.addEventListener("input", () => {
   state.targetTouched = true;

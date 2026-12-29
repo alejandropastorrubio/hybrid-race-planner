@@ -112,6 +112,16 @@ describe("splitsFromLaps edge cases", () => {
     expect(splitsFromLaps({ points: [], laps: [{ start: 0, end: 3600 }] })).toBeNull();
   });
 
+  it("ends a lap where the next one starts when a damaged file has them overlap", () => {
+    const sim = simulate(SCENARIOS[0]!, scenarioSeed(DEFAULT_SEED, 0));
+    const clean = toActivity(sim);
+    const expected = splitsFromLaps(clean);
+    // Each lap runs 40 s into the next, and one more lap covers the whole race.
+    const overlapping = clean.laps.map((lap, i, all) => ({ start: lap.start, end: i < all.length - 1 ? lap.end + 40 : lap.end }));
+    const whole = { start: 0, end: sim.totalSeconds };
+    for (const laps of [overlapping, [whole, ...clean.laps]]) expect(splitsFromLaps({ ...clean, laps })).toEqual(expected);
+  });
+
   it("ignores laps of zero length", () => {
     const sim = simulate(SCENARIOS[0]!, scenarioSeed(DEFAULT_SEED, 0));
     const activity = toActivity(sim);

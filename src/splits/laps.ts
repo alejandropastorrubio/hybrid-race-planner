@@ -11,6 +11,9 @@
 //   found together, because every combination is tried.
 // - The time of each lap always counts: the 8 runs of one athlete last about
 //   the same, and no run takes under two minutes. lap-times.ts explains it.
+// - The heart rate counts too when the file has one. It falls after the finish,
+//   so it says whether the last laps belong to the race. heart-rate.ts explains
+//   it.
 // - Distance counts too when the watch measured it. Runs cover about 1 km;
 //   stations cover a few tens of metres. The typical run distance is taken
 //   from the athlete's own laps (the median of the 8 longest), so a watch that
@@ -31,6 +34,7 @@
 // too many of them too short.
 
 import { SEGMENTS_PER_KIND, raceOrder, type Activity, type Lap, type Point, type Segment, type SegmentKind } from "../types";
+import { heartRateCosts } from "./heart-rate";
 import {
   IMPOSSIBLE_RUN_SECONDS,
   SHORTEST_SEGMENT_SECONDS,
@@ -109,7 +113,10 @@ interface LineUp {
 }
 
 export function splitsFromLaps(activity: Activity): LapSplits | null {
-  const laps = activity.laps.filter((lap) => lap.end > lap.start);
+  // Laps cannot overlap. In a damaged file that says so, each one ends where the next starts.
+  const laps = activity.laps
+    .map(({ start, end }, i, all) => ({ start, end: Math.min(end, all[i + 1]?.start ?? end) }))
+    .filter((lap) => lap.end > lap.start);
   const order = raceOrder();
   if (laps.length < 6) return null;
 
@@ -118,12 +125,17 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
   const lapMetres = laps.map((lap) => distanceAt(points, lap.end) - distanceAt(points, lap.start));
   const runMetres = typicalRunMetres(lapMetres);
   const misfit = distanceMisfit(lapMetres, runMetres);
+  const heart = heartRateCosts(laps, activity.points);
   // What each group costs besides its time.
   const extraCosts = new Map<number, number>();
   const extraCost: LineUpCosts["group"] = (k, q, s, m) => {
     const id = groupId(k, q, s, m);
     let cost = extraCosts.get(id);
-    if (cost === undefined) extraCosts.set(id, (cost = hasDistance ? DISTANCE_WEIGHT * misfit(k, q, s, m) : 0));
+    if (cost === undefined) {
+      cost = hasDistance ? DISTANCE_WEIGHT * misfit(k, q, s, m) : 0;
+      for (let i = k; i < k + q; i++) cost += heart.inside(i);
+      extraCosts.set(id, cost);
+    }
     return cost;
   };
 
@@ -143,7 +155,7 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
   const checked = new Set<number>();
   let lineUp: LineUp | null = null;
   for (let search = 1; search <= MAX_SEARCHES; search++) {
-    lineUp = bestLineUp(laps, extraCost);
+    lineUp = bestLineUp(laps, { group: extraCost, skipped: heart.outside });
     if (!lineUp) return null;
     let settled = true;
     for (const g of lineUp.groups) {
@@ -225,12 +237,15 @@ function usableDistance(points: Point[]): Array<Point & { distance: number }> {
   return known.at(-1)!.distance - known[0]!.distance < MIN_TOTAL_METRES ? [] : known;
 }
 
-/** The cheapest line-up over every typical run time, with `extra` added to the cost of each group. */
-function bestLineUp(laps: Lap[], extra: LineUpCosts["group"]): LineUp | null {
+/** The cheapest line-up over every typical run time, with `extra` added to the costs from the times. */
+function bestLineUp(laps: Lap[], extra: LineUpCosts): LineUp | null {
   let best: LineUp | null = null;
   for (const time of timeCosts(laps)) {
-    const group: LineUpCosts["group"] = (k, q, s, m) => time.group(k, q, s, m) + extra(k, q, s, m);
-    const found = cheapestLineUp(laps.length, { ...time, group }, best?.cost);
+    const costs: LineUpCosts = {
+      group: (k, q, s, m) => time.group(k, q, s, m) + extra.group(k, q, s, m),
+      skipped: (k) => time.skipped(k) + extra.skipped(k),
+    };
+    const found = cheapestLineUp(laps.length, costs, best?.cost);
     if (found) best = { ...found, typicalRun: time.typicalRun };
   }
   if (!best) return null;

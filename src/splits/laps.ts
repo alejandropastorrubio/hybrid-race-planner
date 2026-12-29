@@ -24,11 +24,16 @@
 // - If an estimated boundary leaves a run that is much too short or too long,
 //   that line-up gets more expensive and the search is repeated.
 //
-// It returns null when the laps cannot describe a race (fewer than 6 laps).
+// - Every segment lasts a second or more. A lap too short for the segments it
+//   would cover is not used for them, and estimated boundaries are kept apart.
+//
+// It returns null when the laps cannot describe a race: fewer than 6 laps, or
+// too many of them too short.
 
 import { SEGMENTS_PER_KIND, raceOrder, type Activity, type Lap, type Point, type Segment, type SegmentKind } from "../types";
 import {
   IMPOSSIBLE_RUN_SECONDS,
+  SHORTEST_SEGMENT_SECONDS,
   expectedRunSeconds,
   splitByTime,
   timeCosts,
@@ -44,6 +49,7 @@ export type BoundarySource = "lap" | "estimated";
 export type LapWarning =
   | { code: "laps-before-race"; laps: number }
   | { code: "laps-after-race"; laps: number }
+  /** One for each missed press: the end of this segment was not pressed. */
   | { code: "missed-lap-press"; segment: { kind: SegmentKind; index: number } }
   | { code: "extra-lap-press"; segment: { kind: SegmentKind; index: number } }
   | { code: "impossible-time"; segment: { kind: SegmentKind; index: number } }
@@ -125,9 +131,10 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
   const place = (group: Group, typicalRun: number): number[] => {
     const start = laps[group.firstLap]!.start;
     const end = laps[group.firstLap + group.laps - 1]!.end;
-    return hasDistance
+    const times = hasDistance
       ? splitInside(start, end, group.segments, points)
       : splitByTime(start, end, order.slice(group.firstSegment, group.firstSegment + group.segments), typicalRun);
+    return keepApart(start, end, times);
   };
 
   // A group with a missed press is only a guess until its boundaries are
@@ -171,7 +178,10 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
     const segment = order[group.firstSegment]!;
     if (group.laps > 1) warnings.push({ code: "extra-lap-press", segment });
     if (group.segments > 1) {
-      warnings.push({ code: "missed-lap-press", segment });
+      // One lap over three segments holds two missed presses, each with its own warning.
+      for (let i = 0; i < group.segments - 1; i++) {
+        warnings.push({ code: "missed-lap-press", segment: order[group.firstSegment + i]! });
+      }
       for (const time of place(group, typicalRun)) boundaries.push({ time, source: "estimated" });
     }
     boundaries.push({ time: laps[group.firstLap + group.laps - 1]!.end, source: "lap" });
@@ -373,6 +383,20 @@ export function splitInside(
     const crossing =
       before.slope !== after.slope ? (after.intercept - before.intercept) / (before.slope - after.slope) : series[c]!.time;
     return Math.min(high, Math.max(low, crossing));
+  });
+}
+
+/**
+ * Moves boundaries inside [start, end] as little as needed to leave a second
+ * or more for every piece. Two neighbouring boundaries can come out at the same
+ * time or in the wrong order when the best lines cut the time into tiny pieces.
+ */
+function keepApart(start: number, end: number, times: readonly number[]): number[] {
+  let previous = start;
+  return times.map((time, i) => {
+    const latest = end - (times.length - i) * SHORTEST_SEGMENT_SECONDS;
+    previous = Math.min(latest, Math.max(previous + SHORTEST_SEGMENT_SECONDS, time));
+    return previous;
   });
 }
 

@@ -264,7 +264,7 @@ describe("measured error with missed and extra presses", () => {
           ].join("\n"),
         );
         // Shares a little above the measured ones, as a guard against regressions.
-        const allowed = distance === "recorded" ? [0, 0.02, 0.1, 0, 0.12, 0.02] : [0, 0.1, 0.1, 0, 0.25, 0.1];
+        const allowed = distance === "recorded" ? [0, 0.02, 0.02, 0, 0.06, 0.02] : [0, 0.06, 0.02, 0, 0.12, 0.06];
         rows.forEach(({ name, score }, i) => {
           expect(score.noResult, name).toBe(0);
           expect(score.wrong / score.files, name).toBeLessThanOrEqual(allowed[i]!);

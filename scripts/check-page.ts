@@ -557,6 +557,11 @@ async function glanceProblems(page: Cdp): Promise<string[]> {
   const before = await page.evaluate<string>("document.getElementById('split-3').value");
   await page.evaluate(typeInto("#split-3", "7:"));
   if (!(await read()).old) problems.push("a half-typed time leaves the picture as if it were right");
+  await page.evaluate(typeInto("#language", "es", "change"));
+  const spanish = await read();
+  if (!spanish.old || !spanish.label.startsWith("La carrera a escala") || !spanish.pulse.startsWith("Pulso"))
+    problems.push(`with a half-typed time, the picture in Spanish says "${spanish.label}" and "${spanish.pulse}"`);
+  await page.evaluate(typeInto("#language", "en", "change"));
   await page.evaluate(typeInto("#split-3", "9:30"));
   const edited = await read();
   check("after a correction", edited);

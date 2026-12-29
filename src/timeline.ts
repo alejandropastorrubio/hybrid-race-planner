@@ -263,8 +263,9 @@ export function timelineSvg({ pieces, ticks: minutes, heartRate }: Timeline, lab
     if (kind === "station") svg.append(make("text", { class: "number", x: percent(from + part / 2), y: bar.top - 5, "text-anchor": "middle" }, String(index)));
   }
   for (const { minutes: value, at } of minutes) {
-    // The first label starts at the edge, and one too close to the finish would be cut.
-    if (at > 0.93) continue;
+    // The first label starts at the edge. One too close to the finish would be
+    // cut: half of "60 min" takes 8% of the picture on the narrowest phones.
+    if (at > 0.9) continue;
     const anchor = value === 0 ? "start" : "middle";
     svg.append(make("text", { class: "tick", x: percent(at), y: bottom + 17, "text-anchor": anchor }, value === 0 ? "0" : `${value} min`));
   }

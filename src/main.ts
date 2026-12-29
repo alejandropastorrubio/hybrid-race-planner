@@ -30,7 +30,7 @@ import {
   writeStationNames,
   type OwnStationNames,
 } from "./stations";
-import { timeline, timelineFacts, timelineSvg } from "./timeline";
+import { timeline, timelineFacts, timelineSvg, type Timeline } from "./timeline";
 import { ParseError, raceOrder, SEGMENTS_PER_KIND, type SegmentKind } from "./types";
 
 const LANGUAGE_KEY = "language";
@@ -95,6 +95,8 @@ const state: {
   reading: RaceReading | null;
   /** True while the race on the page is the invented one. */
   invented: boolean;
+  /** The race in the picture: the last one with its 16 times. */
+  glance: Timeline | null;
   /** True once the user changes the target, so it no longer follows the times. */
   targetTouched: boolean;
   cardUrl: string | null;
@@ -106,6 +108,7 @@ const state: {
   language: initialLanguage(),
   reading: null,
   invented: false,
+  glance: null,
   targetTouched: false,
   cardUrl: null,
   cardFile: null,
@@ -342,11 +345,14 @@ function updateFinish(): void {
  */
 function updateGlance(): void {
   const seconds = splitInputs().map((input) => parseDuration(input.value));
-  const race =
+  const typed =
     invalidDurations(seconds).length === 0 ? timeline(seconds as number[], state.reading?.start, state.reading?.heartRate) : null;
-  ui.glance.classList.toggle("old", race === null);
+  ui.glance.classList.toggle("old", typed === null);
+  // The last picture is drawn again too: the language or a name may have changed.
+  const race = typed ?? state.glance;
+  state.glance = race;
+  ui.glance.hidden = race === null;
   if (!race) return;
-  ui.glance.hidden = false;
   const { language } = state;
   const facts = timelineFacts(race);
   const label = t(language, "glanceAlt", {
@@ -515,8 +521,8 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
 
   state.reading = reading;
   state.targetTouched = false;
+  state.glance = null;
   buildSplitRows(reading.seconds);
-  ui.glance.hidden = true;
   ui.marks.open = reading.method === "hand";
   ui.target.value = "";
   resetSettings();

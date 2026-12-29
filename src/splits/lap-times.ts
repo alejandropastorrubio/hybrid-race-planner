@@ -27,6 +27,9 @@ export interface LineUpCosts {
 /** No one has run 1 km in two minutes, so a shorter run means a wrong line-up. */
 export const IMPOSSIBLE_RUN_SECONDS = 120;
 
+/** No segment is shorter than this, so laps never cover more segments than they have seconds. */
+export const SHORTEST_SEGMENT_SECONDS = 1;
+
 const ASSUMED = {
   /** Each run is this share slower than the one before. */
   fatiguePerRun: 0.02,
@@ -130,6 +133,7 @@ export function* timeCosts(laps: readonly Lap[]): Generator<LineUpCosts & { typi
       skipped: (k) => skipped[k]!,
       group: (k, q, s, m) => {
         const seconds = laps[k + q - 1]!.end - laps[k]!.start;
+        if (seconds < m * SHORTEST_SEGMENT_SECONDS) return Infinity;
         let runs = 0;
         let running = 0;
         for (let i = s; i < s + m; i++) {

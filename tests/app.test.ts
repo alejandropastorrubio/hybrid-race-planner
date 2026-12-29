@@ -118,6 +118,14 @@ describe("readRace", () => {
     expect(reading.tip).toBe("tipLapMode");
   });
 
+  it("points to the three times of a piece with two missed presses", () => {
+    // 14 pieces: run 3, station 3 and run 4 are one.
+    const laps = pieces([300, 250, 305, 260, 880, 270, 312, 300, 315, 230, 320, 410, 330, 205]);
+    const reading = readRace({ points: still(laps.at(-1)!.end), laps, lapSource: "sets" }, "fit");
+    expect(reading.check).toEqual([4, 5, 6]);
+    expect(reading.reasons.filter((reason) => reason === "reasonMissedPress")).toHaveLength(1);
+  });
+
   it("does not blame the watch for the laps a GPX file cannot hold", () => {
     // Every lap was pressed in this race; the format drops them.
     const reading = readRace(readActivity("gpx", read("simulation.gpx")), "gpx");
@@ -228,7 +236,7 @@ describe("a synthetic file all the way to a card", () => {
       measureText: (text) => ({ width: text.length * 20 }),
     };
     drawCard(canvas, model, "es");
-    expect(texts).toContain("Carrera 1");
-    expect(texts).toContain("Estación 8");
+    expect(texts).toContain("Carreras +");
+    expect(texts).toContain("Wall balls");
   });
 });

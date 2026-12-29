@@ -78,22 +78,29 @@
         </fieldset>
         <p class="total"><span data-i18n="finishTime">Finish time</span>: <output id="finish" aria-live="off"></output></p>
         <p id="splits-error" class="error" role="alert"></p>
+        <details id="names">
+          <summary data-i18n="namesTitle">Names of the stations</summary>
+          <p class="note" data-i18n="namesNote"></p>
+          <ol id="name-list" class="rows"></ol>
+          <button id="usual-names" class="secondary" type="button" data-i18n="usualNames">Use the usual names</button>
+        </details>
       </section>
 
       <section id="plan" aria-labelledby="plan-title" hidden>
         <h2 id="plan-title" data-i18n="planTitle">Pacing plan</h2>
         <p class="note" data-i18n="planNote"></p>
+        <p id="plan-basis" data-i18n="planEqual"></p>
         <p class="field">
           <label for="target" data-i18n="targetTime">Target time</label>
           <input id="target" type="text" inputmode="decimal" autocomplete="off" placeholder="1:25:00" aria-describedby="plan-error" />
         </p>
         <p class="field">
           <label for="run-share" data-i18n="assumptionRunShare">Share of the time for the runs, transition included</label>
-          <span class="unit"><input id="run-share" type="number" min="1" max="99" step="1" value="50" aria-describedby="plan-error" /> %</span>
+          <span class="unit"><input id="run-share" type="number" min="1" max="99" step="0.1" aria-describedby="plan-error" /> %</span>
         </p>
         <p class="field">
           <label for="run-fade" data-i18n="assumptionRunFade">Slowdown from one run to the next</label>
-          <span class="unit"><input id="run-fade" type="number" min="-20" max="20" step="0.5" value="0" aria-describedby="plan-error" /> %</span>
+          <span class="unit"><input id="run-fade" type="number" min="-20" max="20" step="0.5" aria-describedby="plan-error" /> %</span>
         </p>
         <details>
           <summary data-i18n="stationWeights">Time of each station compared with the others</summary>
@@ -105,7 +112,7 @@
             <tr>
               <th scope="col"><span class="visually-hidden" data-i18n="targetNumber">Number</span></th>
               <th scope="col" data-i18n="runsColumn">Runs + transition</th>
-              <th scope="col" data-i18n="stationsColumn">Stations</th>
+              <th scope="col" class="name" colspan="2" data-i18n="stationsColumn">Stations</th>
             </tr>
           </thead>
           <tbody id="target-rows"></tbody>

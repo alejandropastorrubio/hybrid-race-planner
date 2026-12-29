@@ -18,7 +18,9 @@
 //    segments that lost the most in rounding.
 //
 // The defaults (half the time running, no fade, equal station weights) are a
-// neutral starting point, not a fact about real races. Every one of them can be
+// neutral starting point, not a fact about real races. When the times of a race
+// are known, `assumptionsFromTimes` starts from its proportions instead, so a
+// short station does not get the time of a long one. Every assumption can be
 // changed by the user.
 
 import { SEGMENTS_PER_KIND, raceOrder, type Plan, type SegmentTarget } from "./types";
@@ -77,6 +79,32 @@ export function makePlan(finishSeconds: number, assumptions: Partial<PlanAssumpt
   }));
 
   return { finishSeconds, targets, assumptions: toRecord(used) };
+}
+
+/**
+ * The proportions of a race already run, from its 16 times in race order: the
+ * part of the total that went to the runs, and each station compared with the
+ * average station. A plan made from them for the same finish time gives every
+ * station its own time back.
+ *
+ * The runs are planned even, with no fade. The race's own slowdown is not
+ * copied: it is what the athlete wants to see on the card, not a target.
+ *
+ * A time under one second counts as one second, because a weight must be above 0.
+ */
+export function assumptionsFromTimes(seconds: readonly number[]): PlanAssumptions {
+  const order = raceOrder();
+  if (seconds.length !== order.length || !seconds.every(Number.isFinite)) {
+    throw new PlanError(`The proportions of a race need its ${order.length} times.`);
+  }
+  const times = seconds.map((value) => Math.max(value, 1));
+  const stations = times.filter((_, i) => order[i]!.kind === "station");
+  const stationTime = sum(stations);
+  return {
+    runShare: 1 - stationTime / sum(times),
+    runFade: 0,
+    stationWeights: stations.map((time) => time / (stationTime / stations.length)),
+  };
 }
 
 /** The assumptions as a flat record of numbers, as stored in `Plan.assumptions`. */

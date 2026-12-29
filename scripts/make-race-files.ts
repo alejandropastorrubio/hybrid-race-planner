@@ -23,7 +23,8 @@ export const RUN_METRES = 1000;
 
 /**
  * The 8 stations, in race order, with how far the athlete moves during each.
- * These are assumptions for synthetic data, not checked against a rulebook.
+ * The order and the distances are the ones in docs/stations.md. A real watch
+ * may record others, because it guesses movement indoors.
  * Only `movementMetres` affects the files: it is the distance the watch records
  * while the athlete is at the station.
  */

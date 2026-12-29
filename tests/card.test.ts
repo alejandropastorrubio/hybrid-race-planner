@@ -13,6 +13,7 @@ import {
 } from "../src/card";
 import { LANGUAGES, t } from "../src/i18n";
 import { makePlan } from "../src/plan";
+import { MAX_STATION_NAME, stationNames } from "../src/stations";
 import { raceOrder, type Segment } from "../src/types";
 
 /** Made-up segments: back to back, from a list of 16 durations in seconds. */
@@ -133,7 +134,7 @@ interface Drawn {
 /**
  * A stand-in for the canvas that records every text with its box. Widths are
  * estimated at 0.56 em per character, a little wider than common sans-serif
- * fonts for digits and lower-case letters.
+ * fonts for digits and lower-case letters, and at 0.95 em for a W.
  */
 function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
   const sizeOf = (font: string) => Number(/(\d+)px/.exec(font)?.[1]);
@@ -145,7 +146,7 @@ function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
     textBaseline: "alphabetic" as CanvasTextBaseline,
     fillRect() {},
     measureText(value: string) {
-      return { width: [...value].length * 0.56 * sizeOf(this.font) };
+      return { width: [...value].reduce((sum, c) => sum + (c === "W" ? 0.95 : 0.56), 0) * sizeOf(this.font) };
     },
     fillText(value: string, x: number, y: number) {
       const size = sizeOf(this.font);
@@ -158,37 +159,43 @@ function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
   return ctx;
 }
 
+/** Every text is at least the minimum size, inside the card and apart from the others. */
+function expectReadable(drawn: Drawn[]): void {
+  expect(drawn.length).toBeGreaterThan(16 * 3);
+  for (const d of drawn) {
+    expect(d.size, d.text).toBeGreaterThanOrEqual(MIN_FONT_PX);
+    expect(d.left, d.text).toBeGreaterThanOrEqual(0);
+    expect(d.right, d.text).toBeLessThanOrEqual(CARD_WIDTH);
+    expect(d.top, d.text).toBeGreaterThanOrEqual(0);
+    expect(d.bottom, d.text).toBeLessThanOrEqual(CARD_HEIGHT);
+  }
+  for (let i = 0; i < drawn.length; i++) {
+    for (let j = i + 1; j < drawn.length; j++) {
+      const [a, b] = [drawn[i]!, drawn[j]!];
+      const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      expect(overlap, `"${a.text}" overlaps "${b.text}"`).toBe(false);
+    }
+  }
+}
+
 describe("drawCard", () => {
   const model = cardModel(segmentsFrom(DURATIONS), PLAN);
 
-  it.each(LANGUAGES)("in %s, every text is at least the minimum size, inside the card and apart from the others", (language) => {
+  it.each(LANGUAGES)("in %s, every text is readable", (language) => {
     const ctx = recordingCanvas();
     drawCard(ctx, model, language);
-    expect(ctx.drawn.length).toBeGreaterThan(16 * 3);
-    for (const d of ctx.drawn) {
-      expect(d.size, d.text).toBeGreaterThanOrEqual(MIN_FONT_PX);
-      expect(d.left, d.text).toBeGreaterThanOrEqual(0);
-      expect(d.right, d.text).toBeLessThanOrEqual(CARD_WIDTH);
-      expect(d.top, d.text).toBeGreaterThanOrEqual(0);
-      expect(d.bottom, d.text).toBeLessThanOrEqual(CARD_HEIGHT);
-    }
-    for (let i = 0; i < ctx.drawn.length; i++) {
-      for (let j = i + 1; j < ctx.drawn.length; j++) {
-        const [a, b] = [ctx.drawn[i]!, ctx.drawn[j]!];
-        const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        expect(overlap, `"${a.text}" overlaps "${b.text}"`).toBe(false);
-      }
-    }
+    expectReadable(ctx.drawn);
   });
 
   it.each(LANGUAGES)("in %s, shows every segment, the finish time and both tiles", (language) => {
     const ctx = recordingCanvas();
     drawCard(ctx, model, language);
     const texts = ctx.drawn.map((d) => d.text);
-    for (const { kind, index } of raceOrder()) {
-      const label = t(language, kind === "run" ? "segmentRun" : "segmentStation", { n: index });
-      expect(texts.filter((x) => x === label).length, label).toBeGreaterThanOrEqual(1);
-    }
+    // The runs show their number, under the heading of the runs.
+    const labels = raceOrder().map(({ kind, index }) => (kind === "run" ? String(index) : stationNames(language)[index - 1]!));
+    expect(texts).toEqual(expect.arrayContaining(labels));
+    // Station 3 is the strongest, so its whole name is on its tile and in the table.
+    expect(texts.filter((x) => x === stationNames(language)[2])).toHaveLength(2);
     expect(texts).toContain(formatDuration(model.finishSeconds));
     expect(texts).toContain(t(language, "strongest"));
     expect(texts).toContain(t(language, "weakest"));
@@ -196,17 +203,49 @@ describe("drawCard", () => {
   });
 
   it.each([
-    ["es", "Carreras + transición"],
-    ["ca", "Carreres + transició"],
-    ["en", "Runs + transition"],
-  ] as const)("in %s, heads the runs with %j, because they hold the walk to the next station", (language, heading) => {
+    ["es", ["Carreras +", "transición"]],
+    ["ca", ["Carreres +", "transició"]],
+    ["en", ["Runs +", "transition"]],
+  ] as const)("in %s, heads the runs with %j, because they hold the walk to the next station", (language, lines) => {
     const ctx = recordingCanvas();
     drawCard(ctx, model, language);
     const at = (value: string) => ctx.drawn.find((d) => d.text === value)!;
-    const firstRun = ctx.drawn.filter((d) => d.text === t(language, "segmentRun", { n: 1 })).at(-1)!;
-    expect(at(heading).left).toBe(firstRun.left);
-    expect(at(heading).bottom).toBeLessThan(firstRun.top);
-    expect(at(t(language, "stationsColumn")).top).toBe(at(heading).top);
+    expect(lines.join(" ")).toBe(t(language, "runsColumn"));
+    const [first, last] = lines.map(at);
+    expect(first!.left).toBe(at("1").left);
+    expect(last!.left).toBe(at("1").left);
+    expect(first!.bottom).toBeLessThan(last!.top);
+    expect(last!.bottom).toBeLessThan(at("1").top);
+    expect(at(t(language, "stationsColumn")).top).toBe(last!.top);
+  });
+
+  it("shows the names the user typed", () => {
+    const names = stationNames("en", [null, null, "Rope pull", null, null, null, null, null]);
+    const ctx = recordingCanvas();
+    drawCard(ctx, model, "en", names);
+    const texts = ctx.drawn.map((d) => d.text);
+    expect(texts.filter((x) => x === "Rope pull")).toHaveLength(2);
+    expect(texts).not.toContain("Sled pull");
+    expect(texts).toContain("Wall balls");
+  });
+
+  it("stays readable with the longest names, and cuts the ones too wide to fit", () => {
+    const average = "Sled push, then a rope".padEnd(MAX_STATION_NAME, "x");
+    const wide = "W".repeat(MAX_STATION_NAME);
+    const ctx = recordingCanvas();
+    drawCard(ctx, model, "en", [average, average, wide, average, wide, average, average, average]);
+    expectReadable(ctx.drawn);
+    const texts = ctx.drawn.map((d) => d.text);
+    expect(texts).toContain(average);
+    expect(texts).not.toContain(wide);
+    expect(texts.filter((x) => /^W+\u2026$/.test(x))).toHaveLength(3);
+  });
+
+  it("stays readable when every time is close to an hour", () => {
+    const ctx = recordingCanvas();
+    const long = cardModel(segmentsFrom(DURATIONS.map(() => 3599)), makePlan(60));
+    drawCard(ctx, long, "es");
+    expectReadable(ctx.drawn);
   });
 
   it("says when the race was on plan", () => {

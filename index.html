@@ -76,6 +76,12 @@
           <legend data-i18n="editSplits">Correct the splits</legend>
           <ol id="split-list" class="rows"></ol>
         </fieldset>
+        <details id="names">
+          <summary data-i18n="namesTitle">Names of the stations</summary>
+          <p class="note" data-i18n="namesNote"></p>
+          <ol id="name-list" class="rows"></ol>
+          <button id="usual-names" class="secondary" type="button" data-i18n="usualNames">Use the usual names</button>
+        </details>
         <p class="total"><span data-i18n="finishTime">Finish time</span>: <output id="finish" aria-live="off"></output></p>
         <p id="splits-error" class="error" role="alert"></p>
       </section>
@@ -105,7 +111,7 @@
             <tr>
               <th scope="col"><span class="visually-hidden" data-i18n="targetNumber">Number</span></th>
               <th scope="col" data-i18n="runsColumn">Runs + transition</th>
-              <th scope="col" data-i18n="stationsColumn">Stations</th>
+              <th scope="col" colspan="2" data-i18n="stationsColumn">Stations</th>
             </tr>
           </thead>
           <tbody id="target-rows"></tbody>

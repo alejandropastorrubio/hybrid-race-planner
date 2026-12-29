@@ -190,6 +190,11 @@ legend {
   font-variant-numeric: tabular-nums;
 }
 
+.rows input.name {
+  width: 14rem;
+  text-align: left;
+}
+
 .field input {
   width: 7rem;
   text-align: right;
@@ -262,6 +267,13 @@ td {
 th:first-child,
 td:first-child {
   text-align: left;
+}
+
+/* The name of a station, next to its target. */
+#targets .name {
+  padding-left: 1.5rem;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 tbody th {

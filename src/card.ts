@@ -168,7 +168,7 @@ const TILE_PADDING = 20;
 // The table. The runs show only their number, so the names of the stations
 // get the room. The times are sized for under an hour ("59:59", "+59:59").
 const RUNS = 270;
-const STATIONS_LEFT = MARGIN + RUNS + 25;
+const STATIONS_LEFT = MARGIN + RUNS + 40;
 const DIFF = 123;
 const TIME = 103;
 const CELL_GAP = 8;

@@ -257,6 +257,9 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
       const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
       for (const text of texts) if (!shown.includes(text)) problems.push(`in ${language}, the page does not say "${text}"`);
     }
+    const basis = () => page.evaluate<string>("document.getElementById('plan-basis').dataset.i18n");
+    const found = await page.evaluate<boolean>("[...document.querySelectorAll('#split-list input')].every((e) => e.value !== '')");
+    if ((await basis()) !== (found ? "planFromRace" : "planEqual")) problems.push(`the page explains the plan with ${await basis()}`);
     if (test.byHand) {
       const before = await page.evaluate<string[]>("[...document.querySelectorAll('#split-list input')].map((e) => e.value)");
       // Without the times there is no card, only a message on the first empty one.
@@ -271,10 +274,21 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
       const target = await page.evaluate<string>("document.getElementById('target').value");
       if (target !== "1:12:00") problems.push(`target ${target} instead of 1:12:00`);
     }
+    // With the finish time of the race as the target, each station gets its own time back.
+    if ((await basis()) !== "planFromRace") problems.push(`with 16 times, the page explains the plan with ${await basis()}`);
+    await page.evaluate(typeInto("#target", await page.evaluate<string>("document.getElementById('finish').value")));
+    const stations = await page.evaluate<{ times: string; targets: string }>(
+      `(() => {
+        const times = [...document.querySelectorAll("#split-list input")].filter((_, i) => i % 2 === 1).map((e) => e.value);
+        const targets = [...document.querySelectorAll("#target-rows .target:last-child")].map((e) => e.textContent);
+        return { times: times.join(" "), targets: targets.join(" ") };
+      })()`,
+    );
+    if (stations.times !== stations.targets) problems.push(`stations of ${stations.times} get the targets ${stations.targets}`);
     // The targets on the page add up to the target time, and follow it.
     for (const [typed, seconds] of [["1:10:07", 4207], ["1:15:00", 4500]] as const) {
       await page.evaluate(typeInto("#target", typed));
-      const targets = await page.evaluate<string[]>("[...document.querySelectorAll('#target-rows td')].map((e) => e.textContent)");
+      const targets = await page.evaluate<string[]>("[...document.querySelectorAll('#target-rows .target')].map((e) => e.textContent)");
       const sum = targets.reduce((total, text) => total + Number(text.split(":")[0]) * 60 + Number(text.split(":")[1]), 0);
       if (targets.length !== 16 || sum !== seconds) problems.push(`${targets.length} targets that add up to ${sum} s instead of ${seconds} s`);
     }
@@ -359,7 +373,7 @@ async function checkExample(port: number, origin: string): Promise<string[]> {
   await page.waitFor("!document.getElementById('example-note').hidden", "the invented race");
   const exampleTimes = await times();
   if (exampleTimes === ownTimes || !/^(\d+:\d\d ?){16}$/.test(exampleTimes)) problems.push(`the times of the invented race are "${exampleTimes}"`);
-  const targets = await page.evaluate<number>("document.querySelectorAll('#target-rows td').length");
+  const targets = await page.evaluate<number>("document.querySelectorAll('#target-rows .target').length");
   if (targets !== 16 || !(await visible("targets"))) problems.push(`the invented race shows ${targets} targets instead of 16`);
   for (const [language, text] of Object.entries(EXAMPLE_NOTE)) {
     await page.evaluate(typeInto("#language", language, "change"));
@@ -386,6 +400,109 @@ async function checkExample(port: number, origin: string): Promise<string[]> {
   await setFile(page, own);
   await page.waitFor("!document.getElementById('splits').hidden", "the file without a connection");
   if ((await page.evaluate<string>("document.getElementById('file-error').textContent")) !== "") problems.push("the error stays after loading a file");
+  page.close();
+  return problems;
+}
+
+/**
+ * The settings of the plan follow the times of the race. One that the user
+ * types stays as it is until another race is loaded.
+ */
+async function checkSettings(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const value = (id: string) => page.evaluate<string>(`document.getElementById("${id}").value`);
+  const load = async (file: string) => {
+    await setFile(page, join(fixtures, file));
+    await page.waitFor(
+      `document.getElementById("file-name").textContent === "${basename(file)}" && document.getElementById("file-status").textContent !== ""`,
+      file,
+    );
+  };
+  await load("synthetic/race-fast.laps.tcx");
+  const first = [await value("run-share"), await value("weight-3"), await value("weight-5")];
+  if (first.includes("50") || first.includes("1")) problems.push(`the plan starts with equal parts: ${first.join(", ")}`);
+
+  await page.evaluate(typeInto("#weight-3", "2.5"));
+  // The ninth row is run 5 and the tenth is station 5.
+  await page.evaluate(typeInto("#split-9", "9:00"));
+  if ((await value("weight-3")) !== "2.5") problems.push(`correcting a time changes a weight typed by the user to ${await value("weight-3")}`);
+  if ((await value("weight-5")) === first[2]) problems.push("correcting the time of station 5 does not change its weight");
+  if ((await value("run-share")) === first[0]) problems.push("correcting a time does not change the part for the runs");
+
+  await load("synthetic/race-steady.laps.tcx");
+  if ((await value("weight-3")) === "2.5") problems.push("another race keeps the weight typed for the first one");
+  await load("synthetic/race-fast.laps.tcx");
+  const again = [await value("run-share"), await value("weight-3"), await value("weight-5")];
+  if (again.join() !== first.join()) problems.push(`the same file gives ${again.join(", ")} instead of ${first.join(", ")}`);
+  page.close();
+  return problems;
+}
+
+const USUAL_NAMES = {
+  es: ["Remo", "Paseo del granjero"],
+  ca: ["Rem", "Passeig del granger"],
+  en: ["Rowing", "Farmers carry"],
+};
+
+/**
+ * The stations have their usual names in every language. A name the user
+ * changes shows in the times, the plan and the text of the card, and is still
+ * there after opening the page again.
+ */
+async function checkNames(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const loaded = page.events.length;
+  const texts = (selector: string) => page.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent)`);
+  // Station 5 has the tenth row of the times and the fifth of the plan and the weights.
+  const shown = async (place: string, five: string, six: string) => {
+    const times = await texts("#split-list label");
+    const plan = await texts("#target-rows .name");
+    const weights = await texts("#weight-list label");
+    if (times[9] !== five || times[11] !== six) problems.push(`${place}, the times call stations 5 and 6 "${times[9]}" and "${times[11]}"`);
+    if (plan[4] !== five || plan[5] !== six) problems.push(`${place}, the plan calls stations 5 and 6 "${plan[4]}" and "${plan[5]}"`);
+    if (!weights[4]?.startsWith(five) || !weights[5]?.startsWith(six)) problems.push(`${place}, the settings call them "${weights[4]}" and "${weights[5]}"`);
+  };
+  const load = async () => {
+    await setFile(page, join(fixtures, "synthetic/race-fast.laps.tcx"));
+    await page.waitFor("!document.getElementById('splits').hidden", "the splits");
+  };
+
+  await load();
+  for (const [language, [five, six]] of Object.entries(USUAL_NAMES)) {
+    await page.evaluate(typeInto("#language", language, "change"));
+    await shown(`in ${language}`, five!, six!);
+  }
+  await page.evaluate(typeInto("#name-5", "  Air bike "));
+  await shown("after a change", "Air bike", "Farmers carry");
+  // Station 5 is now so slow that it is the weakest segment of the card.
+  await page.evaluate(typeInto("#weight-5", "0.2"));
+  await page.evaluate("document.getElementById('make').click()");
+  await page.waitFor("!document.getElementById('card').hidden", "the card");
+  const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
+  if (!alt.includes("Weakest: Air bike.")) problems.push(`the text of the card is "${alt}"`);
+  await page.evaluate(typeInto("#name-5", "Bike"));
+  if (!(await page.evaluate<boolean>("document.getElementById('card').hidden"))) problems.push("a card with the old name is still there");
+  problems.push(...(await requestProblems(page, origin, loaded)));
+
+  const reload = async () => {
+    await page.evaluate("window.__old = true");
+    await page.send("Page.reload");
+    await page.waitFor("!window.__old && document.readyState === 'complete'", "the page to load again");
+    await load();
+  };
+  await reload();
+  await shown("after loading the page again", "Bike", "Farmers carry");
+  await page.evaluate(typeInto("#language", "ca", "change"));
+  await shown("in Catalan after a change", "Bike", "Passeig del granger");
+  if (options.screenshots) {
+    await page.evaluate("document.querySelectorAll('details').forEach((e) => { e.open = true; })");
+    await screenshot(page, "names");
+  }
+  await page.evaluate("document.getElementById('usual-names').click()");
+  await reload();
+  await shown("back to the usual names", "Rem", "Passeig del granger");
   page.close();
   return problems;
 }
@@ -460,7 +577,7 @@ async function checkKeyboard(port: number, origin: string): Promise<string[]> {
   for (const text of [
     "button: Load a watch file (FIT, TCX or GPX)",
     "textbox: Run 1",
-    "textbox: Station 8",
+    "textbox: Wall balls",
     "textbox: Target time",
     "heading: Debrief card",
     "link: Save the image",
@@ -530,6 +647,8 @@ try {
   } else {
     for (const test of CASES) report(`${test.file} -> ${test.expect}`, await checkCase(chrome.port, origin, test));
     report("one tap on the invented race, then a file", await checkExample(chrome.port, origin));
+    report("the plan follows the race, and what the user types stays", await checkSettings(chrome.port, origin));
+    report("the names of the stations, usual and changed", await checkNames(chrome.port, origin));
     report("from a file to the card with the keyboard only", await checkKeyboard(chrome.port, origin));
     console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
   }

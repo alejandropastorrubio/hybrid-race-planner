@@ -65,6 +65,10 @@ export const ca: Record<MessageKey, string> = {
   planTitle: "Pla de ritme",
   planNote:
     "El pla també compta dins la carrera el pas per la zona de transició. Per complir l'objectiu d'una carrera, fes el quilòmetre en menys d'aquest temps.",
+  planEqual:
+    "Encara no hi ha temps dels quals partir, així que el pla reparteix l'objectiu per igual: la meitat per a les 8 carreres, la meitat per a les 8 estacions i el mateix temps per a cada estació. Omple els 16 temps o canvia els ajustos.",
+  planFromRace:
+    "El pla parteix dels temps de dalt: les carreres en conjunt i cada estació conserven la seva part del total, i les 8 carreres reben el mateix temps. Així, la targeta compara les teves carreres entre elles. Canvia un ajust per planificar una cosa diferent.",
   assumptionRunShare: "Part del temps per a les carreres, amb la transició",
   assumptionRunFade: "Pèrdua de ritme d'una carrera a la següent",
   assumptionStationWeight: "{station}, temps relatiu",

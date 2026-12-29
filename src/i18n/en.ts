@@ -63,6 +63,10 @@ export const en = {
   planTitle: "Pacing plan",
   planNote:
     "The plan counts the walk through the transition area in the run too. To meet the target of a run, cover the 1 km in less than that time.",
+  planEqual:
+    "There are no times to start from yet, so the plan splits the target equally: half for the 8 runs, half for the 8 stations, and the same time for each station. Fill in the 16 times or change the settings.",
+  planFromRace:
+    "The plan starts from the times above: the runs together and each station keep their part of the total, and the 8 runs get the same time. So the card compares your runs with each other. Change a setting to plan something different.",
   assumptionRunShare: "Share of the time for the runs, transition included",
   assumptionRunFade: "Slowdown from one run to the next",
   assumptionStationWeight: "{station}, relative time",

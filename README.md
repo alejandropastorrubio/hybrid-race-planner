@@ -37,7 +37,7 @@ It is a first working version.
 
 ## Try it
 
-Open [the page](https://alejandropastorrubio.github.io/hybrid-race-planner/) and load your file. No file at hand? Download [an invented race](https://raw.githubusercontent.com/alejandropastorrubio/hybrid-race-planner/main/tests/fixtures/synthetic/race-fast.laps.tcx).
+Open [the page](https://alejandropastorrubio.github.io/hybrid-race-planner/) and load your file. No file at hand? Press "Or try an invented race".
 
 To run it on your computer you need [Node.js](https://nodejs.org) 22.12 or later:
 

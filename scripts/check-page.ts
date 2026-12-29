@@ -39,7 +39,11 @@ const TYPES: Record<string, string> = {
   ".css": "text/css",
   ".png": "image/png",
   ".svg": "image/svg+xml",
+  ".xml": "application/xml",
 };
+
+/** The invented race, the only file the page may ask for after it has loaded. */
+const EXAMPLE = "/example-race.xml";
 
 const served: string[] = [];
 function serve(): Promise<{ server: Server; origin: string }> {
@@ -302,12 +306,16 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
     }
   }
 
-  if (options.screenshots) {
-    mkdirSync(options.screenshots, { recursive: true });
-    const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: true, format: "png" });
-    writeFileSync(join(options.screenshots, `${basename(test.file)}.png`), Buffer.from(shot.data, "base64"));
-  }
+  if (options.screenshots) await screenshot(page, basename(test.file));
 
+  problems.push(...(await requestProblems(page, origin, loaded)));
+  page.close();
+  return problems;
+}
+
+/** Requests that should not happen: outside the site, or after the page loaded unless `allowed`. */
+async function requestProblems(page: Cdp, origin: string, loaded: number, allowed: string[] = []): Promise<string[]> {
+  const problems: string[] = [];
   const requests = page.events
     .map((event, i) => ({ i, event }))
     .filter(({ event }) => event.method === "Network.requestWillBeSent")
@@ -315,13 +323,77 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   for (const { i, url } of requests) {
     if (url.startsWith("blob:") || url.startsWith("data:")) continue;
     if (!url.startsWith(origin)) problems.push(`request outside the site: ${url}`);
-    if (i >= loaded) problems.push(`request after the page loaded: ${url}`);
+    if (i >= loaded && !allowed.some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
   }
   for (const blocked of await page.evaluate<string[]>("window.__blocked")) {
     problems.push(`request blocked by the content security policy: ${blocked}`);
   }
+  return problems;
+}
+
+const EXAMPLE_NOTE = {
+  es: "Esta carrera es inventada",
+  ca: "Aquesta cursa és inventada",
+  en: "This race is invented",
+};
+
+/**
+ * One tap on the invented race goes to the splits and the plan, the page says
+ * that it is not real, and a file of the user replaces it.
+ */
+async function checkExample(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const loaded = page.events.length;
+  const visible = (id: string) => page.evaluate<boolean>(`document.getElementById("${id}").checkVisibility()`);
+  const times = () => page.evaluate<string>("[...document.querySelectorAll('#split-list input')].map((e) => e.value).join(' ')");
+  const own = join(fixtures, "synthetic/race-steady.nolaps.tcx");
+
+  // The user's own file first, so that the example has something to replace.
+  await setFile(page, own);
+  await page.waitFor("!document.getElementById('splits').hidden", "the splits of the file");
+  if (await visible("example-note")) problems.push("the page calls the user's own file invented");
+  const ownTimes = await times();
+
+  await page.evaluate("document.getElementById('example').click()");
+  await page.waitFor("!document.getElementById('example-note').hidden", "the invented race");
+  const exampleTimes = await times();
+  if (exampleTimes === ownTimes || !/^(\d+:\d\d ?){16}$/.test(exampleTimes)) problems.push(`the times of the invented race are "${exampleTimes}"`);
+  const targets = await page.evaluate<number>("document.querySelectorAll('#target-rows td').length");
+  if (targets !== 16 || !(await visible("targets"))) problems.push(`the invented race shows ${targets} targets instead of 16`);
+  for (const [language, text] of Object.entries(EXAMPLE_NOTE)) {
+    await page.evaluate(typeInto("#language", language, "change"));
+    const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
+    if (!shown.includes(text)) problems.push(`in ${language}, the page does not say "${text}"`);
+  }
+  if (options.screenshots) await screenshot(page, "example");
+  await page.evaluate("document.getElementById('make').click()");
+  await page.waitFor("!document.getElementById('card').hidden", "the card of the invented race");
+
+  // The same file again: the browser only tells the page if the field was emptied.
+  await setFile(page, own);
+  await page.waitFor("document.getElementById('example-note').hidden", "the user's file to replace the invented race");
+  if ((await times()) !== ownTimes) problems.push("the user's file does not replace the times of the invented race");
+  if (await visible("card")) problems.push("the card of the invented race is still there");
+
+  problems.push(...(await requestProblems(page, origin, loaded, [EXAMPLE])));
+
+  // Without a connection the page says so, and a file still works.
+  await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+  await page.evaluate("document.getElementById('example').click()");
+  await page.waitFor("document.getElementById('file-error').dataset.key === 'errorExample'", "the error without a connection");
+  await setFile(page, own);
+  await page.waitFor("!document.getElementById('splits').hidden", "the file without a connection");
+  if ((await page.evaluate<string>("document.getElementById('file-error').textContent")) !== "") problems.push("the error stays after loading a file");
   page.close();
   return problems;
+}
+
+async function screenshot(page: Cdp, name: string): Promise<void> {
+  mkdirSync(options.screenshots as string, { recursive: true });
+  const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: true, format: "png" });
+  writeFileSync(join(options.screenshots as string, `${name}.png`), Buffer.from(shot.data, "base64"));
 }
 
 interface AxNode {
@@ -364,6 +436,7 @@ async function checkKeyboard(port: number, origin: string): Promise<string[]> {
   await setFile(page, join(fixtures, "hiit/hiit-every-press.fit"));
   await page.waitFor("document.getElementById('file-status').textContent.length > 0", "the status");
   if ((await focused()) !== "file") problems.push(`loading a file moved the focus to ${await focused()}`);
+  await tabTo("example", 1);
   await tabTo("split-0", 5);
   await tabTo("split-15", 16);
   await tabTo("target", 2);
@@ -456,6 +529,7 @@ try {
     console.log(`Images written to ${options.images}`);
   } else {
     for (const test of CASES) report(`${test.file} -> ${test.expect}`, await checkCase(chrome.port, origin, test));
+    report("one tap on the invented race, then a file", await checkExample(chrome.port, origin));
     report("from a file to the card with the keyboard only", await checkKeyboard(chrome.port, origin));
     console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
   }

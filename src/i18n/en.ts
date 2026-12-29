@@ -75,6 +75,8 @@ export const en = {
   assumptionStationWeight: "{station}, relative time",
   makeCard: "Make the card",
   saveCard: "Save the image",
+  shareCard: "Share it",
+  errorShare: "The image could not be shared. Save it and send it from your photos.",
   targetsTitle: "Target for each run and station",
   targetNumber: "Number",
   runsColumn: "Runs + transition",

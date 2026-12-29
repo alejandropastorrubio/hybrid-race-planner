@@ -77,6 +77,8 @@ export const ca: Record<MessageKey, string> = {
   assumptionStationWeight: "{station}, temps relatiu",
   makeCard: "Crea la targeta",
   saveCard: "Desa la imatge",
+  shareCard: "Comparteix-la",
+  errorShare: "No s'ha pogut compartir la imatge. Desa-la i envia-la des de les teves fotos.",
   targetsTitle: "Objectiu de cada carrera i estació",
   targetNumber: "Número",
   runsColumn: "Carreres + transició",

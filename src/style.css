@@ -35,6 +35,7 @@ body {
   background: var(--background);
   color: var(--ink);
   font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: break-word;
 }
 
 body > header,
@@ -261,7 +262,14 @@ legend {
   margin: 0.25rem 0;
 }
 
+/* A name typed by the user can be one long word. */
+.rows label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .rows input {
+  flex-shrink: 0;
   width: 6.5rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -389,11 +397,23 @@ button,
   padding: 0.5rem 1rem;
   border: 0;
   border-radius: 0.5rem;
+  text-align: center;
   background: var(--accent);
   color: var(--background);
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.actions > * {
+  flex: 1 1 auto;
+  width: auto;
 }
 
 /* A second choice next to a main one. */

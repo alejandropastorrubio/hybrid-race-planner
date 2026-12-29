@@ -20,6 +20,7 @@ import {
 import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
 import { LANGUAGES, pickLanguage, t, type Language, type MessageKey, type Params } from "./i18n";
 import { PARSE_ERROR_TEXT } from "./i18n/parse-errors";
+import { canShareFile, cardFile, shareFile } from "./share";
 import {
   MAX_STATION_NAME,
   NO_OWN_NAMES,
@@ -85,6 +86,8 @@ const ui = {
   cardTitle: element("card-title"),
   cardImage: element<HTMLImageElement>("card-image"),
   save: element<HTMLAnchorElement>("save"),
+  share: element<HTMLButtonElement>("share"),
+  shareError: element("share-error"),
 };
 
 const state: {
@@ -95,6 +98,8 @@ const state: {
   /** True once the user changes the target, so it no longer follows the times. */
   targetTouched: boolean;
   cardUrl: string | null;
+  /** The card on the page as a file, for the share sheet. */
+  cardFile: File | null;
   /** The names of stations that the user changed. */
   ownNames: OwnStationNames;
 } = {
@@ -103,6 +108,7 @@ const state: {
   invented: false,
   targetTouched: false,
   cardUrl: null,
+  cardFile: null,
   ownNames: readStationNames(recall(STATION_NAMES_KEY)),
 };
 
@@ -155,7 +161,7 @@ function applyTexts(): void {
   const file = ui.file.files?.[0];
   if (file) ui.fileName.textContent = file.name;
   // Errors already shown are written again in the new language.
-  for (const node of [ui.fileError, ui.splitsError, ui.planError]) {
+  for (const node of [ui.fileError, ui.splitsError, ui.planError, ui.shareError]) {
     const key = node.dataset.key as MessageKey | undefined;
     node.textContent = key ? t(language, key, JSON.parse(node.dataset.params ?? "{}") as Params) : "";
   }
@@ -538,6 +544,8 @@ function hideCard(): void {
   ui.card.hidden = true;
   if (state.cardUrl) URL.revokeObjectURL(state.cardUrl);
   state.cardUrl = null;
+  state.cardFile = null;
+  showError(ui.shareError, null);
 }
 
 /** Makes the card, and goes to it unless it is only drawn again in another language. */
@@ -566,6 +574,8 @@ function makeCard(goToCard: boolean): void {
     state.cardUrl = URL.createObjectURL(blob);
     ui.cardImage.src = state.cardUrl;
     ui.save.href = state.cardUrl;
+    state.cardFile = cardFile(blob, ui.save.download);
+    ui.share.hidden = !canShareFile(navigator, state.cardFile);
     ui.card.hidden = false;
     ui.cardImage.alt = t(state.language, "cardAlt", {
       finish: formatDuration(model.finishSeconds),
@@ -578,6 +588,16 @@ function makeCard(goToCard: boolean): void {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     ui.card.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }, "image/png");
+}
+
+/** Opens the phone's own share sheet with the card. */
+async function shareCard(): Promise<void> {
+  const file = state.cardFile;
+  if (!file) return;
+  showError(ui.shareError, null);
+  const result = await shareFile(navigator, file);
+  // The card may have changed while the sheet was open.
+  if (result === "failed" && state.cardFile === file) showError(ui.shareError, "errorShare");
 }
 
 // Wiring
@@ -598,6 +618,7 @@ ui.file.addEventListener("change", () => {
 
 ui.example.addEventListener("click", () => void loadExample());
 ui.make.addEventListener("click", () => makeCard(true));
+ui.share.addEventListener("click", () => void shareCard());
 ui.target.addEventListener("input", () => {
   state.targetTouched = true;
   updatePlan();

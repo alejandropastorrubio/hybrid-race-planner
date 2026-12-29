@@ -12,6 +12,7 @@
 import { t, type Language } from "./i18n";
 import { roundKeepingSum } from "./plan";
 import { stationNames } from "./stations";
+import { drawTimeline, timeline, type HeartRateSample, type Timeline, type TimelineCanvas } from "./timeline";
 import { raceOrder, type Plan, type Segment, type SegmentKind } from "./types";
 
 export const CARD_WIDTH = 1080;
@@ -38,6 +39,10 @@ export interface CardModel {
   strongest: CardRow;
   /** The segment furthest behind its target, relative to the target. */
   weakest: CardRow;
+  /** The race as one bar. Null when every time is zero. */
+  timeline: Timeline | null;
+  /** True for the invented race of the page, so that nobody takes its card for a real one. */
+  invented: boolean;
 }
 
 /** Thrown when the segments or the plan cannot make a card. The message is shown to the user. */
@@ -53,7 +58,11 @@ export class CardError extends Error {
  * The finish time is the sum of the segment durations, so the rows always add
  * up to it; each duration is rounded to whole seconds without changing the sum.
  */
-export function cardModel(segments: readonly Segment[], plan: Plan): CardModel {
+export function cardModel(
+  segments: readonly Segment[],
+  plan: Plan,
+  { heartRate = [], invented = false }: { heartRate?: readonly HeartRateSample[]; invented?: boolean } = {},
+): CardModel {
   const order = raceOrder();
   if (segments.length !== order.length) {
     throw new CardError(`A card needs ${order.length} segments, not ${segments.length}.`);
@@ -99,6 +108,8 @@ export function cardModel(segments: readonly Segment[], plan: Plan): CardModel {
     diffSeconds: finishSeconds - plannedSeconds,
     strongest,
     weakest,
+    timeline: timeline(actual, segments[0]!.start, heartRate),
+    invented,
   };
 }
 
@@ -137,13 +148,7 @@ export function differenceText(language: Language, diffSeconds: number): string 
 }
 
 /** The few canvas calls the card uses. A CanvasRenderingContext2D has them all. */
-export interface CardCanvas {
-  fillStyle: string | CanvasGradient | CanvasPattern;
-  font: string;
-  textAlign: CanvasTextAlign;
-  textBaseline: CanvasTextBaseline;
-  fillRect(x: number, y: number, width: number, height: number): void;
-  fillText(text: string, x: number, y: number): void;
+export interface CardCanvas extends TimelineCanvas {
   measureText(text: string): { width: number };
 }
 
@@ -157,6 +162,8 @@ export const CARD_COLOURS = {
   muted: "#55554f",
   ahead: "#0b6b4c",
   behind: "#b3261e",
+  /** The runs of the bar. The stations have the tone of `ahead`, which is the accent of the page. */
+  run: "#389a73",
 } as const;
 
 const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -234,20 +241,40 @@ export function drawCard(
   ctx.fillStyle = CARD_COLOURS.background;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-  // Header: finish time and the difference from the plan.
-  text(ctx, t(language, "appTitle"), MARGIN, 100, { size: 40, weight: 600, colour: CARD_COLOURS.muted, maxWidth: FULL });
-  text(ctx, t(language, "finishTime"), MARGIN, 190, { size: 40, colour: CARD_COLOURS.muted, maxWidth: FULL });
-  text(ctx, formatDuration(model.finishSeconds), MARGIN, 310, { size: 120, weight: 700, colour: CARD_COLOURS.ink, maxWidth: FULL });
-  text(ctx, differenceText(language, model.diffSeconds), MARGIN, 380, {
+  // Header: finish time and the difference from the plan, with the name of the page on the right.
+  const sideWidth = 380;
+  const right = CARD_WIDTH - MARGIN;
+  text(ctx, t(language, "finishTime"), MARGIN, 90, { size: 40, colour: CARD_COLOURS.muted, maxWidth: FULL - sideWidth });
+  text(ctx, t(language, "appTitle"), right, 90, { size: 40, weight: 600, colour: CARD_COLOURS.muted, maxWidth: sideWidth, align: "right" });
+  if (model.invented) {
+    text(ctx, t(language, "exampleCard"), right, 145, { size: 36, weight: 600, colour: CARD_COLOURS.ink, maxWidth: sideWidth, align: "right" });
+  }
+  text(ctx, formatDuration(model.finishSeconds), MARGIN, 205, { size: 120, weight: 700, colour: CARD_COLOURS.ink, maxWidth: FULL - sideWidth });
+  text(ctx, differenceText(language, model.diffSeconds), MARGIN, 272, {
     size: 44,
     weight: 600,
     colour: diffColour(model.diffSeconds),
-    maxWidth: FULL,
+    maxWidth: FULL - sideWidth,
   });
 
+  // The race as one bar, to scale, with the heart rate over it and its average next to the line.
+  const pulse = model.timeline?.heartRate;
+  if (pulse) {
+    text(ctx, t(language, "cardPulse", { average: pulse.average }), right, 272, { size: 36, colour: CARD_COLOURS.muted, maxWidth: sideWidth, align: "right" });
+  }
+  if (model.timeline) {
+    drawTimeline(ctx, model.timeline, { x: MARGIN, y: 300, width: FULL, height: 190 }, {
+      run: CARD_COLOURS.run,
+      station: CARD_COLOURS.ahead,
+      pulse: CARD_COLOURS.ink,
+      number: CARD_COLOURS.ink,
+      font: `600 ${MIN_FONT_PX}px ${FONT_FAMILY}`,
+    });
+  }
+
   // Two tiles: strongest and weakest segment.
-  const tileTop = 430;
-  const tileHeight = 200;
+  const tileTop = 520;
+  const tileHeight = 170;
   const tiles: Array<[string, CardRow]> = [
     [t(language, "strongest"), model.strongest],
     [t(language, "weakest"), model.weakest],
@@ -258,9 +285,9 @@ export function drawCard(
     const maxWidth = TILE - 2 * TILE_PADDING;
     ctx.fillStyle = CARD_COLOURS.tile;
     ctx.fillRect(left, tileTop, TILE, tileHeight);
-    text(ctx, label, x, tileTop + 60, { size: 36, colour: CARD_COLOURS.muted, maxWidth });
-    text(ctx, segmentLabel(language, row, stations), x, tileTop + 120, { size: 48, weight: 700, colour: CARD_COLOURS.ink, maxWidth });
-    text(ctx, formatDiff(row.diffSeconds), x, tileTop + 175, {
+    text(ctx, label, x, tileTop + 48, { size: 36, colour: CARD_COLOURS.muted, maxWidth });
+    text(ctx, segmentLabel(language, row, stations), x, tileTop + 102, { size: 48, weight: 700, colour: CARD_COLOURS.ink, maxWidth });
+    text(ctx, formatDiff(row.diffSeconds), x, tileTop + 152, {
       size: 40,
       weight: 600,
       colour: diffColour(row.diffSeconds),
@@ -272,23 +299,23 @@ export function drawCard(
   // the segment, its time and its difference from the plan. The heading of the
   // runs says that they hold the walk through the transition area, so nobody
   // reads them as 1 km times.
-  const tableTop = 680;
+  const tableTop = 740;
   text(ctx, t(language, "differenceFromPlan"), MARGIN, tableTop, { size: 36, colour: CARD_COLOURS.muted, maxWidth: FULL });
   ctx.fillStyle = CARD_COLOURS.rule;
-  ctx.fillRect(MARGIN, tableTop + 20, FULL, 3);
-  const headingY = tableTop + 110;
+  ctx.fillRect(MARGIN, tableTop + 16, FULL, 3);
+  const headingY = tableTop + 104;
   const heading = { size: MIN_FONT_PX, weight: 600, colour: CARD_COLOURS.muted };
   const lines = wrap(ctx, t(language, "runsColumn"), heading.weight, RUNS);
   lines.forEach((line, i) =>
     text(ctx, line, MARGIN, headingY - 42 * (lines.length - 1 - i), { ...heading, maxWidth: RUNS }),
   );
   text(ctx, t(language, "stationsColumn"), STATIONS_LEFT, headingY, { ...heading, maxWidth: CARD_WIDTH - MARGIN - STATIONS_LEFT });
-  const rowHeight = 66;
+  const rowHeight = 59;
   for (const row of model.rows) {
     const run = row.kind === "run";
     const left = run ? MARGIN : STATIONS_LEFT;
-    const right = run ? MARGIN + RUNS : CARD_WIDTH - MARGIN;
-    const timeRight = right - DIFF - CELL_GAP;
+    const rowRight = run ? MARGIN + RUNS : right;
+    const timeRight = rowRight - DIFF - CELL_GAP;
     const y = headingY + row.index * rowHeight;
     text(ctx, run ? String(row.index) : segmentLabel(language, row, stations), left, y, {
       size: 40,
@@ -302,13 +329,22 @@ export function drawCard(
       maxWidth: TIME,
       align: "right",
     });
-    text(ctx, formatDiff(row.diffSeconds), right, y, {
+    text(ctx, formatDiff(row.diffSeconds), rowRight, y, {
       size: 40,
       colour: diffColour(row.diffSeconds),
       maxWidth: DIFF,
       align: "right",
     });
   }
+}
+
+/**
+ * The drawing as a PNG image. `canvas.toBlob` would be the usual way, but Chrome
+ * does it when it is idle: after typing in a field, that took 6.7 seconds.
+ */
+export function pngOf(canvas: HTMLCanvasElement): Blob {
+  const bytes = atob(canvas.toDataURL("image/png").split(",")[1] ?? "");
+  return new Blob([Uint8Array.from(bytes, (character) => character.charCodeAt(0))], { type: "image/png" });
 }
 
 /** Makes a canvas element with the card drawn on it. Browser only. */

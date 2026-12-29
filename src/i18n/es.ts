@@ -7,7 +7,7 @@ export const es: Record<MessageKey, string> = {
   introTitle: "Mira dónde ganaste y perdiste tiempo en tu carrera",
   appTagline:
     "Carga el archivo del reloj y tendrás el tiempo de cada tramo corriendo y de cada estación, un plan de ritmo y una tarjeta para compartir. Para carreras de 8 km corriendo y 8 estaciones de ejercicio.",
-  exampleCard: "Tarjeta de ejemplo, de una carrera inventada",
+  exampleCaption: "Tarjeta de ejemplo, de una carrera inventada",
   privacyNote: "Tu archivo se lee en este dispositivo y nunca se sube.",
   language: "Idioma",
   loadFile: "Carga un archivo del reloj (FIT, TCX o GPX)",
@@ -50,6 +50,9 @@ export const es: Record<MessageKey, string> = {
   markLength: "Dura",
   runNote:
     "Cada carrera va desde la salida, o desde que dejas una estación, hasta que entras en la siguiente, así que incluye el paso por la zona de transición. Tu tiempo en 1 km es menor.",
+  glanceAlt:
+    "La carrera a escala. Carreras con la transición: {runs}, el {runShare} % del tiempo. Estaciones: {stations}. Carrera más larga: {run}, {runTime}. Estación más larga: {station}, {stationTime}.",
+  glancePulse: "Pulso: {average} de media, {highest} como máximo",
   editSplits: "Corrige los parciales",
   segmentRun: "Carrera {n}",
   segmentStation: "Estación {n}",
@@ -77,6 +80,8 @@ export const es: Record<MessageKey, string> = {
   assumptionStationWeight: "{station}, tiempo relativo",
   makeCard: "Crea la tarjeta",
   saveCard: "Guarda la imagen",
+  shareCard: "Compártela",
+  errorShare: "No se ha podido compartir la imagen. Guárdala y envíala desde tus fotos.",
   targetsTitle: "Objetivo de cada carrera y estación",
   targetNumber: "Número",
   runsColumn: "Carreras + transición",
@@ -97,4 +102,6 @@ export const es: Record<MessageKey, string> = {
   stationWeights: "Tiempo de cada estación comparado con las demás",
   cardTitle: "Tarjeta de resumen",
   cardAlt: "Tarjeta con los 16 tiempos. Tiempo final {finish}, {difference}. Mejor: {strongest}. Peor: {weakest}.",
+  exampleCard: "Carrera inventada",
+  cardPulse: "Pulso medio: {average}",
 };

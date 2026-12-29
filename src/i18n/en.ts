@@ -6,7 +6,7 @@ export const en = {
   introTitle: "See where you won and lost time in your race",
   appTagline:
     "Load the file from your watch and get the time of each run and each station, a pacing plan and a card to share. For races of 8 km of running and 8 workout stations.",
-  exampleCard: "Example card, from an invented race",
+  exampleCaption: "Example card, from an invented race",
   privacyNote: "Your file is read on this device and never uploaded.",
   language: "Language",
   loadFile: "Load a watch file (FIT, TCX or GPX)",
@@ -48,6 +48,9 @@ export const en = {
   markLength: "Lasts",
   runNote:
     "Each run goes from the start line, or from leaving a station, to entering the next station, so it includes the walk through the transition area. Your 1 km time is shorter.",
+  glanceAlt:
+    "The race to scale. Runs with the transition: {runs}, {runShare}% of the time. Stations: {stations}. Longest run: {run}, {runTime}. Longest station: {station}, {stationTime}.",
+  glancePulse: "Heart rate: {average} on average, {highest} at most",
   editSplits: "Correct the splits",
   segmentRun: "Run {n}",
   segmentStation: "Station {n}",
@@ -75,6 +78,8 @@ export const en = {
   assumptionStationWeight: "{station}, relative time",
   makeCard: "Make the card",
   saveCard: "Save the image",
+  shareCard: "Share it",
+  errorShare: "The image could not be shared. Save it and send it from your photos.",
   targetsTitle: "Target for each run and station",
   targetNumber: "Number",
   runsColumn: "Runs + transition",
@@ -95,6 +100,8 @@ export const en = {
   stationWeights: "Time of each station compared with the others",
   cardTitle: "Debrief card",
   cardAlt: "Card with the 16 times. Finish time {finish}, {difference}. Strongest: {strongest}. Weakest: {weakest}.",
+  exampleCard: "Invented race",
+  cardPulse: "Average pulse: {average}",
 } as const;
 
 export type MessageKey = keyof typeof en;

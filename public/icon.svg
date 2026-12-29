@@ -1,10 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Runs are low and stations are high, as on the bar of the page. The bright one is where the time went. -->
+  <!-- Runs are low and stations are high, as on the bar of the page. The bright one is where the time went.
+       Every edge is a multiple of 4, so it stays sharp at 16 pixels. -->
   <rect width="64" height="64" rx="14" fill="#0f2a21"/>
-  <g fill="#ffffff">
-    <rect x="9" y="34" width="13" height="14" rx="2"/>
-    <rect x="24" y="22" width="7" height="26" rx="2"/>
-    <rect x="33" y="34" width="9" height="14" rx="2"/>
-  </g>
-  <rect x="44" y="14" width="11" height="34" rx="2" fill="#5fd3a6"/>
+  <path fill="#ffffff" d="M8 36h12v12H8zM24 24h8v24h-8zM36 36h8v12h-8z"/>
+  <path fill="#5fd3a6" d="M48 12h8v36h-8z"/>
 </svg>

@@ -7,7 +7,7 @@ export const ca: Record<MessageKey, string> = {
   introTitle: "Mira on vas guanyar i perdre temps a la teva cursa",
   appTagline:
     "Carrega el fitxer del rellotge i tindràs el temps de cada tram corrent i de cada estació, un pla de ritme i una targeta per compartir. Per a curses de 8 km corrent i 8 estacions d'exercici.",
-  exampleCard: "Targeta d'exemple, d'una cursa inventada",
+  exampleCaption: "Targeta d'exemple, d'una cursa inventada",
   privacyNote: "El teu fitxer es llegeix en aquest dispositiu i no es puja mai.",
   language: "Idioma",
   loadFile: "Carrega un fitxer del rellotge (FIT, TCX o GPX)",
@@ -50,6 +50,9 @@ export const ca: Record<MessageKey, string> = {
   markLength: "Dura",
   runNote:
     "Cada carrera va des de la sortida, o des que deixes una estació, fins que entres a la següent, així que inclou el pas per la zona de transició. El teu temps en 1 km és menor.",
+  glanceAlt:
+    "La cursa a escala. Carreres amb la transició: {runs}, el {runShare} % del temps. Estacions: {stations}. Carrera més llarga: {run}, {runTime}. Estació més llarga: {station}, {stationTime}.",
+  glancePulse: "Pols: {average} de mitjana, {highest} com a màxim",
   editSplits: "Corregeix els parcials",
   segmentRun: "Carrera {n}",
   segmentStation: "Estació {n}",
@@ -77,6 +80,8 @@ export const ca: Record<MessageKey, string> = {
   assumptionStationWeight: "{station}, temps relatiu",
   makeCard: "Crea la targeta",
   saveCard: "Desa la imatge",
+  shareCard: "Comparteix-la",
+  errorShare: "No s'ha pogut compartir la imatge. Desa-la i envia-la des de les teves fotos.",
   targetsTitle: "Objectiu de cada carrera i estació",
   targetNumber: "Número",
   runsColumn: "Carreres + transició",
@@ -97,4 +102,6 @@ export const ca: Record<MessageKey, string> = {
   stationWeights: "Temps de cada estació comparat amb les altres",
   cardTitle: "Targeta de resum",
   cardAlt: "Targeta amb els 16 temps. Temps final {finish}, {difference}. Millor: {strongest}. Pitjor: {weakest}.",
+  exampleCard: "Cursa inventada",
+  cardPulse: "Pols mitjà: {average}",
 };

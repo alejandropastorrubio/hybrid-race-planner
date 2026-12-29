@@ -5,147 +5,28 @@
 // Usage (after npm run build; needs Google Chrome or Chromium):
 //   node --experimental-strip-types scripts/check-page.ts [--chrome /usr/bin/google-chrome] [--screenshots dir]
 //
-// With --images docs/images it draws the pictures of the README instead, from
-// the synthetic files: the card, the times and the plan.
-//
-// It uses only Node's own modules and talks to Chrome over the DevTools
-// protocol, so it adds no dependency. It is not part of npm test because CI
-// would need a browser.
+// It is not part of npm test because CI would need a browser.
 
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { type Cdp, openPage, serve, served, setFile, startChrome, typeInto } from "./browser.ts";
 
 const { values: options } = parseArgs({
   options: {
     chrome: { type: "string", default: "google-chrome" },
     screenshots: { type: "string" },
-    images: { type: "string" },
   },
 });
 
-const root = resolve(import.meta.dirname, "..");
-const dist = join(root, "dist");
-const fixtures = join(root, "tests", "fixtures");
-if (!existsSync(join(dist, "index.html"))) throw new Error("Run npm run build first.");
-
-const TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".xml": "application/xml",
-};
+const fixtures = resolve(import.meta.dirname, "..", "tests", "fixtures");
 
 /** The invented race, the only file the page may ask for after it has loaded. */
 const EXAMPLE = "/example-race.xml";
-
-const served: string[] = [];
-function serve(): Promise<{ server: Server; origin: string }> {
-  const server = createServer((request, response) => {
-    const path = decodeURIComponent(new URL(request.url ?? "/", "http://x").pathname);
-    served.push(path);
-    const file = resolve(dist, "." + (path === "/" ? "/index.html" : path));
-    if (!file.startsWith(dist) || !existsSync(file)) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-    response.end(readFileSync(file));
-  });
-  return new Promise((done) =>
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") throw new Error("No port.");
-      done({ server, origin: `http://127.0.0.1:${address.port}` });
-    }),
-  );
-}
-
-/** A minimal DevTools protocol client over Node's built-in WebSocket. */
-class Cdp {
-  private next = 1;
-  private pending = new Map<number, (message: { result?: unknown; error?: unknown }) => void>();
-  readonly events: Array<{ method: string; params: Record<string, unknown> }> = [];
-  private socket: WebSocket;
-  private constructor(socket: WebSocket) {
-    this.socket = socket;
-    socket.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data));
-      if (message.id) this.pending.get(message.id)?.(message);
-      else this.events.push(message);
-    });
-  }
-  static open(url: string): Promise<Cdp> {
-    const socket = new WebSocket(url);
-    return new Promise((done, fail) => {
-      socket.addEventListener("open", () => done(new Cdp(socket)));
-      socket.addEventListener("error", fail);
-    });
-  }
-  send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-    const id = this.next++;
-    this.socket.send(JSON.stringify({ id, method, params }));
-    return new Promise((done, fail) =>
-      this.pending.set(id, (message) => (message.error ? fail(new Error(JSON.stringify(message.error))) : done(message.result as T))),
-    );
-  }
-  async evaluate<T>(expression: string): Promise<T> {
-    const result = await this.send<{ result: { value: T }; exceptionDetails?: unknown }>("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
-    return result.result.value;
-  }
-  async waitFor(expression: string, what: string): Promise<void> {
-    for (let i = 0; i < 100; i++) {
-      if (await this.evaluate<boolean>(expression)) return;
-      await sleep(100);
-    }
-    throw new Error(`Timed out waiting for ${what}.`);
-  }
-  close(): void {
-    this.socket.close();
-  }
-}
-
-async function startChrome(): Promise<{ stop: () => void; port: number }> {
-  const profile = mkdtempSync(join(tmpdir(), "check-page-"));
-  const chrome = spawn(
-    options.chrome as string,
-    [
-      "--headless=new",
-      "--no-sandbox",
-      "--no-first-run",
-      "--disable-background-networking",
-      "--disable-component-update",
-      "--disable-sync",
-      `--user-data-dir=${profile}`,
-      "--remote-debugging-port=0",
-      "about:blank",
-    ],
-    { stdio: "ignore" },
-  );
-  const portFile = join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  if (!existsSync(portFile)) throw new Error("Chrome did not start.");
-  await sleep(100);
-  const port = Number(readFileSync(portFile, "utf8").split("\n")[0]);
-  return {
-    port,
-    stop: () => {
-      chrome.kill();
-      setTimeout(() => rmSync(profile, { recursive: true, force: true }), 500);
-    },
-  };
-}
+/** Chrome asks for the icon when it likes. */
+const ICON = "/icon.svg";
 
 interface Case {
   /** Path under tests/fixtures, or only a name when `content` is given. */
@@ -200,41 +81,12 @@ const CASES: Case[] = [
   },
 ];
 
-/** Sets a field as a user would, so the page sees the change. */
-const typeInto = (selector: string, value: string, event = "input") =>
-  `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("${event}", { bubbles: true })); })()`;
-
 const uploads = mkdtempSync(join(tmpdir(), "check-page-files-"));
 function pathOf(test: Case): string {
   if (test.content === undefined) return join(fixtures, test.file);
   const path = join(uploads, test.file);
   writeFileSync(path, test.content);
   return path;
-}
-
-/** Opens the page at phone size. */
-async function openPage(port: number, origin: string): Promise<Cdp> {
-  const target = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json()) as {
-    webSocketDebuggerUrl: string;
-  };
-  const page = await Cdp.open(target.webSocketDebuggerUrl);
-  await page.send("Network.enable");
-  await page.send("Page.enable");
-  await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
-  // Requests the content security policy blocks never reach the network, so record them too.
-  await page.send("Page.addScriptToEvaluateOnNewDocument", {
-    source:
-      "window.__blocked = []; document.addEventListener('securitypolicyviolation', (e) => window.__blocked.push(e.blockedURI + ' (' + e.effectiveDirective + ')'));",
-  });
-  await page.send("Page.navigate", { url: `${origin}/` });
-  await page.waitFor("document.readyState === 'complete'", "the page to load");
-  return page;
-}
-
-async function setFile(page: Cdp, path: string): Promise<void> {
-  const { root: documentRoot } = await page.send<{ root: { nodeId: number } }>("DOM.getDocument");
-  const { nodeId } = await page.send<{ nodeId: number }>("DOM.querySelector", { nodeId: documentRoot.nodeId, selector: "#file" });
-  await page.send("DOM.setFileInputFiles", { nodeId, files: [path] });
 }
 
 async function checkCase(port: number, origin: string, test: Case): Promise<string[]> {
@@ -337,7 +189,7 @@ async function requestProblems(page: Cdp, origin: string, loaded: number, allowe
   for (const { i, url } of requests) {
     if (url.startsWith("blob:") || url.startsWith("data:")) continue;
     if (!url.startsWith(origin)) problems.push(`request outside the site: ${url}`);
-    if (i >= loaded && !allowed.some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
+    if (i >= loaded && ![ICON, ...allowed].some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
   }
   for (const blocked of await page.evaluate<string[]>("window.__blocked")) {
     problems.push(`request blocked by the content security policy: ${blocked}`);
@@ -380,7 +232,13 @@ async function checkExample(port: number, origin: string): Promise<string[]> {
     const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
     if (!shown.includes(text)) problems.push(`in ${language}, the page does not say "${text}"`);
   }
-  if (options.screenshots) await screenshot(page, "example");
+  problems.push(...(await glanceProblems(page)));
+  if (options.screenshots) {
+    await screenshot(page, "example");
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+    await screenshot(page, "example-dark");
+    await page.send("Emulation.setEmulatedMedia", { features: [] });
+  }
   await page.evaluate("document.getElementById('make').click()");
   await page.waitFor("!document.getElementById('card').hidden", "the card of the invented race");
 
@@ -482,6 +340,14 @@ async function checkNames(port: number, origin: string): Promise<string[]> {
   await page.waitFor("!document.getElementById('card').hidden", "the card");
   const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
   if (!alt.includes("Weakest: Air bike.")) problems.push(`the text of the card is "${alt}"`);
+  // The widest name a user can type: one word of 22 wide letters, on a small phone.
+  await page.evaluate("document.querySelectorAll('details').forEach((e) => { e.open = true; })");
+  await page.evaluate(typeInto("#name-5", "W".repeat(22)));
+  for (const width of [320, 375]) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 812, deviceScaleFactor: 2, mobile: true });
+    const needed = await page.evaluate<number>("document.documentElement.scrollWidth");
+    if (needed > width) problems.push(`with a wide name, the page is ${needed} px wide at ${width} px`);
+  }
   await page.evaluate(typeInto("#name-5", "Bike"));
   if (!(await page.evaluate<boolean>("document.getElementById('card').hidden"))) problems.push("a card with the old name is still there");
   problems.push(...(await requestProblems(page, origin, loaded)));
@@ -507,9 +373,187 @@ async function checkNames(port: number, origin: string): Promise<string[]> {
   return problems;
 }
 
-async function screenshot(page: Cdp, name: string): Promise<void> {
+/** The race at a glance, on a page in English with a race that has heart rate: to scale, with its text, and in step with the times. */
+async function glanceProblems(page: Cdp): Promise<string[]> {
+  const problems: string[] = [];
+  const read = () =>
+    page.evaluate<{ old: boolean; label: string; pulse: string; lines: number; widths: number[]; heights: number[]; seconds: number[] }>(`(() => {
+      const seconds = [...document.querySelectorAll("#split-list input")].map((e) => { const [m, s] = e.value.split(":").map(Number); return 60 * m + s; });
+      const boxes = [...document.querySelectorAll("#glance rect")].map((e) => e.getBoundingClientRect());
+      return {
+        old: document.getElementById("glance").classList.contains("old"),
+        label: document.querySelector("#glance [role=img]").getAttribute("aria-label"),
+        pulse: document.getElementById("glance-pulse").innerText,
+        lines: document.querySelectorAll("#glance polyline").length,
+        widths: boxes.map((b) => b.width), heights: boxes.map((b) => b.height), seconds,
+      };
+    })()`);
+  const check = (when: string, shown: Awaited<ReturnType<typeof read>>) => {
+    const total = shown.seconds.reduce((a, b) => a + b, 0);
+    const width = shown.widths.reduce((a, b) => a + b, 0);
+    const off = shown.widths.findIndex((w, i) => Math.abs(w / width - shown.seconds[i]! / total) > 0.002);
+    if (shown.widths.length !== 16 || off !== -1) problems.push(`${when}, piece ${off + 1} of ${shown.widths.length} of the bar is not to scale`);
+    if (!shown.heights.every((h, i) => (i % 2 === 0 ? h < 0.7 * shown.heights[1]! : h === shown.heights[1]))) problems.push(`${when}, runs and stations have the wrong height`);
+  };
+  const first = await read();
+  check("on loading", first);
+  if (first.old || first.lines === 0) problems.push("the invented race has no heart rate line");
+  if (!/^Heart rate: \d+ on average, \d+ at most$/.test(first.pulse)) problems.push(`the text of the heart rate is "${first.pulse}"`);
+  if (!/^The race to scale\. Runs with the transition: 38:10, 58% of the time\. Stations: 27:44\. Longest run: Run 8, 4:57\. Longest station: Wall balls, 4:41\.$/.test(first.label))
+    problems.push(`the text of the picture is "${first.label}"`);
+  const before = await page.evaluate<string>("document.getElementById('split-3').value");
+  await page.evaluate(typeInto("#split-3", "7:"));
+  if (!(await read()).old) problems.push("a half-typed time leaves the picture as if it were right");
+  await page.evaluate(typeInto("#language", "es", "change"));
+  const spanish = await read();
+  if (!spanish.old || !spanish.label.startsWith("La carrera a escala") || !spanish.pulse.startsWith("Pulso"))
+    problems.push(`with a half-typed time, the picture in Spanish says "${spanish.label}" and "${spanish.pulse}"`);
+  await page.evaluate(typeInto("#language", "en", "change"));
+  await page.evaluate(typeInto("#split-3", "9:30"));
+  const edited = await read();
+  check("after a correction", edited);
+  if (edited.old || !edited.label.includes("Longest station: Sled push, 9:30.")) problems.push(`after a correction, the text of the picture is "${edited.label}"`);
+  await page.evaluate(typeInto("#split-3", before));
+  return problems;
+}
+
+/** The button that shares the card: only where the browser can share files, and without a request. */
+async function checkShare(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  // Chrome on a computer without a share sheet, one that shares only links, and one that shares files.
+  for (const [what, canShare, expected] of [
+    ["no sharing", null, false],
+    ["links only", "() => false", false],
+    ["files", "(data) => data.files.length === 1 && data.files[0].type === 'image/png'", true],
+  ] as const) {
+    const page = await openPage(port, origin);
+    const loaded = page.events.length;
+    await page.evaluate(
+      canShare === null
+        ? "delete Navigator.prototype.share; delete Navigator.prototype.canShare"
+        : `window.shared = []; window.answer = null;
+           Object.defineProperty(navigator, "canShare", { value: ${canShare} });
+           Object.defineProperty(navigator, "share", { value: async (data) => {
+             const image = await createImageBitmap(data.files[0]);
+             window.shared.push([Object.keys(data).join(), data.files[0].name, image.width, image.height].join(" "));
+             if (window.answer) throw new DOMException("no", window.answer);
+           } })`,
+    );
+    await page.evaluate(typeInto("#language", "en", "change"));
+    await setFile(page, join(fixtures, "synthetic/race-fast.laps.tcx"));
+    await page.waitFor("!document.getElementById('splits').hidden", "the splits");
+    await page.evaluate("document.getElementById('make').click()");
+    await page.waitFor("!document.getElementById('card').hidden", "the card");
+    const shown = await page.evaluate<boolean>("document.getElementById('share').checkVisibility()");
+    if (shown !== expected) problems.push(`with ${what}, the share button is ${shown ? "shown" : "hidden"}`);
+    if (expected) {
+      const error = () => page.evaluate<string>("document.getElementById('share-error').textContent");
+      const tap = async (answer: string | null, times: number) => {
+        await page.evaluate(`window.answer = ${JSON.stringify(answer)}; document.getElementById('share').click()`);
+        await page.waitFor(`window.shared.length === ${times}`, "the share sheet");
+        await sleep(50);
+      };
+      await tap(null, 1);
+      const [given] = await page.evaluate<string[]>("window.shared");
+      if (given !== "files race-card.png 1080 1350") problems.push(`the sheet got "${given}"`);
+      await tap("AbortError", 2);
+      if ((await error()) !== "") problems.push(`closing the sheet shows "${await error()}"`);
+      await tap("InvalidStateError", 3);
+      if ((await error()) !== "") problems.push(`a second tap with the sheet open shows "${await error()}"`);
+      await tap("NotAllowedError", 4);
+      if (!(await error()).startsWith("The image could not be shared.")) problems.push(`a failed share shows "${await error()}"`);
+      if (options.screenshots) await screenshot(page, "share");
+      const width = await page.evaluate<number>("document.documentElement.scrollWidth");
+      if (width > 375) problems.push(`the page is ${width} px wide at 375 px`);
+      await tap(null, 5);
+      if ((await error()) !== "") problems.push("the error stays after sharing");
+    }
+    problems.push(...(await requestProblems(page, origin, loaded)));
+    page.close();
+  }
+  return problems;
+}
+
+/**
+ * The list in docs/look.md, as far as a script can read it: what is in sight on
+ * the first screen of a phone and of a computer, and a card next to the times
+ * that follows them on a wide screen.
+ */
+async function checkLook(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const size = (width: number, height: number) =>
+    page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+  const box = (selector: string) =>
+    page.evaluate<{ left: number; right: number; top: number; bottom: number; shown: boolean }>(
+      `(() => { const e = document.querySelector("${selector}"); const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom, shown: e.checkVisibility() }; })()`,
+    );
+  const inBothThemes = async (name: string) => {
+    if (!options.screenshots) return;
+    for (const theme of ["light", "dark"]) {
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+      await screenshot(page, `look-${name}-${theme}`, false);
+    }
+  };
+  const phone = () => size(375, 812);
+  const computer = () => size(1280, 800);
+  const src = () => page.evaluate<string>("document.getElementById('card-image').src");
+
+  await phone();
+  for (const language of ["es", "ca", "en"]) {
+    await page.evaluate(typeInto("#language", language, "change"));
+    for (const selector of ["h1", "#file", "#example"]) {
+      if ((await box(selector)).bottom > 812) problems.push(`in ${language}, ${selector} is not on the first screen of a phone`);
+    }
+    if ((await box("#example-card canvas")).top > 812 - 60) problems.push(`in ${language}, the first screen of a phone shows nothing of the example card`);
+  }
+  await inBothThemes("first-375");
+  await computer();
+  const [intro, example] = [await box(".intro"), await box("#example-card canvas")];
+  if (example.bottom > 800) problems.push("the first screen of a computer cuts the example card");
+  if (example.left < intro.right) problems.push("the example card covers the title");
+  await inBothThemes("first-1280");
+
+  // With a race the card comes by itself, next to the times.
+  await page.evaluate("document.getElementById('example').click()");
+  await page.waitFor("!document.getElementById('card').hidden", "the card without pressing the button");
+  if ((await box("#example-card")).shown) problems.push("the example card stays with a race");
+  const [times, card] = [await box("#splits"), await box("#card")];
+  if (card.left < times.right || card.top > times.bottom) problems.push("on a wide screen the card is not next to the times");
+  await page.evaluate("scrollTo(0, 700)");
+  const scrolled = await box("#card");
+  if (scrolled.top < 0 || scrolled.bottom > 800) problems.push(`on a wide screen the card scrolls away: from ${scrolled.top} to ${scrolled.bottom}`);
+  await inBothThemes("race-1280");
+  const first = await src();
+  await page.evaluate(typeInto("#split-1", "9:"));
+  await page.waitFor("document.getElementById('card').inert", "the card to wait for a half-typed time");
+  if ((await src()) !== first) problems.push("a half-typed time changes the card");
+  await page.evaluate(typeInto("#split-1", "9:00"));
+  await page.waitFor(`!document.getElementById("card").inert && document.getElementById("card-image").src !== ${JSON.stringify(first)}`, "the card to follow the times");
+  const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
+  if (!alt.includes("Finish time 1:10:48")) problems.push(`after a correction the text of the card is "${alt}"`);
+
+  await phone();
+  await inBothThemes("race-375");
+  await page.evaluate(typeInto("#split-1", "8:00"));
+  if ((await box("#card")).shown) problems.push("on a phone an old card stays after a correction");
+  for (const [width, height] of [[320, 640], [375, 812], [600, 900], [959, 700], [960, 700], [1280, 800]] as const) {
+    await size(width, height);
+    const needed = await page.evaluate<number>("document.documentElement.scrollWidth");
+    if (needed > width) problems.push(`the page is ${needed} px wide at ${width} px`);
+  }
+  // A file that cannot be read brings the first screen back.
+  await setFile(page, join(fixtures, "synthetic/race-fast.truth.json"));
+  await page.waitFor("document.getElementById('file-error').textContent !== ''", "the error");
+  if ((await box("#card")).shown || !(await box("#example-card")).shown) problems.push("after an error the page does not go back to the example card");
+  page.close();
+  return problems;
+}
+
+/** A picture of the whole page, or only of what is on the screen. */
+async function screenshot(page: Cdp, name: string, whole = true): Promise<void> {
   mkdirSync(options.screenshots as string, { recursive: true });
-  const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: true, format: "png" });
+  const shot = await page.send<{ data: string }>("Page.captureScreenshot", { captureBeyondViewport: whole, format: "png" });
   writeFileSync(join(options.screenshots as string, `${name}.png`), Buffer.from(shot.data, "base64"));
 }
 
@@ -564,8 +608,10 @@ async function checkKeyboard(port: number, origin: string): Promise<string[]> {
   await page.evaluate("document.activeElement.select()");
   await page.send("Input.insertText", { text: "1:05:00" });
   await tabTo("make", 8);
+  const pressed = Date.now();
   await press("Enter", 13, "\r");
   await page.waitFor("!document.getElementById('card').hidden", "the card");
+  if (Date.now() - pressed > 2000) problems.push(`after typing, the card took ${Date.now() - pressed} ms`);
   if ((await focused()) !== "card-title") problems.push(`the card did not get the focus: ${await focused()}`);
   await press("Tab", 9);
   if ((await focused()) !== "save") problems.push(`the button after the card is ${await focused()}`);
@@ -591,67 +637,35 @@ async function checkKeyboard(port: number, origin: string): Promise<string[]> {
   return problems;
 }
 
-/** Draws the pictures of the README, in English, from a file made by npm run fixtures. */
-async function drawImages(port: number, origin: string, directory: string): Promise<void> {
-  mkdirSync(directory, { recursive: true });
-  const page = await openPage(port, origin);
-  await page.evaluate(typeInto("#language", "en", "change"));
-  await setFile(page, join(fixtures, "synthetic/race-fast.laps.tcx"));
-  await page.waitFor("!document.getElementById('splits').hidden", "the splits");
-  await page.evaluate(typeInto("#target", "1:03:00"));
-  // The time from one section's top, as tall as the shorter of the two, so both pictures match.
-  const box = (id: string) =>
-    page.evaluate<{ y: number; height: number }>(
-      `(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return { y: r.top + scrollY, height: r.height }; })()`,
-    );
-  const [splits, plan] = [await box("splits"), await box("plan")];
-  const height = Math.min(splits.height, plan.height) + 16;
-  for (const [name, { y }] of [["times", splits], ["plan", plan]] as const) {
-    const { data } = await page.send<{ data: string }>("Page.captureScreenshot", {
-      captureBeyondViewport: true,
-      format: "png",
-      clip: { x: 0, y: y - 8, width: 375, height, scale: 1 },
-    });
-    writeFileSync(join(directory, `${name}.png`), Buffer.from(data, "base64"));
-  }
-  await page.evaluate("document.getElementById('make').click()");
-  await page.waitFor(
-    "!document.getElementById('card').hidden && document.getElementById('card-image').naturalWidth === 1080",
-    "the card",
-  );
-  const card = await page.evaluate<string>(
-    `(() => {
-      const image = document.getElementById("card-image");
-      const canvas = document.createElement("canvas");
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      canvas.getContext("2d").drawImage(image, 0, 0);
-      return canvas.toDataURL("image/png").split(",")[1];
-    })()`,
-  );
-  writeFileSync(join(directory, "card.png"), Buffer.from(card, "base64"));
-  page.close();
-}
-
 const { server, origin } = await serve();
-const chrome = await startChrome();
+const chrome = await startChrome(options.chrome);
 let failed = false;
 const report = (what: string, problems: string[]) => {
   console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${what}${problems.map((p) => `\n     ${p}`).join("")}`);
   if (problems.length > 0) failed = true;
 };
 try {
-  if (options.images) {
-    await drawImages(chrome.port, origin, resolve(options.images));
-    console.log(`Images written to ${options.images}`);
-  } else {
-    for (const test of CASES) report(`${test.file} -> ${test.expect}`, await checkCase(chrome.port, origin, test));
-    report("one tap on the invented race, then a file", await checkExample(chrome.port, origin));
-    report("the plan follows the race, and what the user types stays", await checkSettings(chrome.port, origin));
-    report("the names of the stations, usual and changed", await checkNames(chrome.port, origin));
-    report("from a file to the card with the keyboard only", await checkKeyboard(chrome.port, origin));
-    console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
-  }
+  const checks: Array<[string, () => Promise<string[]>]> = [
+    ...CASES.map((test): [string, () => Promise<string[]>] => [`${test.file} -> ${test.expect}`, () => checkCase(chrome.port, origin, test)]),
+    ["one tap on the invented race, then a file", () => checkExample(chrome.port, origin)],
+    ["the plan follows the race, and what the user types stays", () => checkSettings(chrome.port, origin)],
+    ["the names of the stations, usual and changed", () => checkNames(chrome.port, origin)],
+    ["the look: a phone, a computer and the card next to the times", () => checkLook(chrome.port, origin)],
+    ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
+    ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
+  ];
+  // Four at a time. A check that breaks is reported like one that fails, and the rest go on.
+  const results = checks.map(() => [] as string[]);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let i = next++; i < checks.length; i = next++) {
+        results[i] = await checks[i]![1]().catch((error: unknown) => [String(error)]);
+      }
+    }),
+  );
+  checks.forEach(([what], i) => report(what, results[i]!));
+  console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
 } finally {
   chrome.stop();
   server.close();

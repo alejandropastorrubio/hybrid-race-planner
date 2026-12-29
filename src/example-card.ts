@@ -11,5 +11,5 @@ export const EXAMPLE_TIMES = [272, 246, 277, 144, 282, 201, 281, 211, 291, 265, 
 
 /** The invented race against a plan of 1:03:00 made from its own proportions. */
 export function exampleCard(): CardModel {
-  return cardModel(segmentsFromDurations(0, EXAMPLE_TIMES), makePlan(63 * 60, assumptionsFromTimes(EXAMPLE_TIMES)));
+  return cardModel(segmentsFromDurations(0, EXAMPLE_TIMES), makePlan(63 * 60, assumptionsFromTimes(EXAMPLE_TIMES)), { invented: true });
 }

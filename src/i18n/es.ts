@@ -54,6 +54,10 @@ export const es: Record<MessageKey, string> = {
   planTitle: "Plan de ritmo",
   planNote:
     "El plan también cuenta en la carrera el paso por la zona de transición. Para cumplir el objetivo de una carrera, haz el kilómetro en menos de ese tiempo.",
+  planEqual:
+    "Aún no hay tiempos de los que partir, así que el plan reparte el objetivo por igual: la mitad para las 8 carreras, la mitad para las 8 estaciones y el mismo tiempo para cada estación. Rellena los 16 tiempos o cambia los ajustes.",
+  planFromRace:
+    "El plan parte de los tiempos de arriba: las carreras en conjunto y cada estación conservan su parte del total, y las 8 carreras reciben el mismo tiempo. Así, la tarjeta compara tus carreras entre sí. Cambia un ajuste para planificar algo distinto.",
   assumptionRunShare: "Parte del tiempo para las carreras, con la transición",
   assumptionRunFade: "Pérdida de ritmo de una carrera a la siguiente",
   assumptionStationWeight: "Peso de la estación {n}",

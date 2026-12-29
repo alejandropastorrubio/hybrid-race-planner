@@ -16,7 +16,7 @@ After a hybrid race, your watch gives you one long recording. What you want to k
 
 1. **Reads your watch file** (FIT, TCX or GPX).
 2. **Finds the 8 runs and 8 stations**, from the laps you pressed or, without them, from your pace. You can correct any time by hand.
-3. **Makes a pacing plan** with a target for each run and station, for the finish time you want.
+3. **Makes a pacing plan** with a target for each run and station, for the finish time you want. It starts from how you shared out your time in that race, and you can change it.
 4. **Draws a card** to save and share, like the one above.
 
 <img src="docs/images/times.png" alt="The page with the time of each run and station, ready to correct" width="240"> <img src="docs/images/plan.png" alt="The page with the target time, the settings of the plan and the target of each run and station" width="240">

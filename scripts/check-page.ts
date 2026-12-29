@@ -20,6 +20,8 @@ import { basename, extname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { checkOffline } from "./check-offline.ts";
+
 const { values: options } = parseArgs({
   options: {
     chrome: { type: "string", default: "google-chrome" },
@@ -332,6 +334,9 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
   return problems;
 }
 
+/** What the browser itself asks for, when it wants: the icon, and the files of the copy for use without a connection. */
+const BY_THE_BROWSER = ["/icon.svg", "/manifest.webmanifest", "/sw.js"];
+
 /** Requests that should not happen: outside the site, or after the page loaded unless `allowed`. */
 async function requestProblems(page: Cdp, origin: string, loaded: number, allowed: string[] = []): Promise<string[]> {
   const problems: string[] = [];
@@ -342,7 +347,7 @@ async function requestProblems(page: Cdp, origin: string, loaded: number, allowe
   for (const { i, url } of requests) {
     if (url.startsWith("blob:") || url.startsWith("data:")) continue;
     if (!url.startsWith(origin)) problems.push(`request outside the site: ${url}`);
-    if (i >= loaded && !allowed.some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
+    if (i >= loaded && ![...BY_THE_BROWSER, ...allowed].some((path) => url === origin + path)) problems.push(`request after the page loaded: ${url}`);
   }
   for (const blocked of await page.evaluate<string[]>("window.__blocked")) {
     problems.push(`request blocked by the content security policy: ${blocked}`);
@@ -771,6 +776,7 @@ try {
       ["the plan follows the race, and what the user types stays", () => checkSettings(chrome.port, origin)],
       ["the names of the stations, usual and changed", () => checkNames(chrome.port, origin)],
       ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
+      ["without a connection, and with a new version", () => checkOffline(chrome.port, dist)],
       ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
     ];
     // Four at a time. A check that breaks is reported like one that fails, and the rest go on.

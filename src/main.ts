@@ -644,3 +644,13 @@ for (const input of settingInputs()) {
 }
 resetSettings();
 applyTexts();
+
+// From the second visit on, the page opens without a connection. The first
+// visit goes first: the copy is made once everything has loaded.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Some private windows refuse it. The page works the same with a connection.
+    });
+  });
+}

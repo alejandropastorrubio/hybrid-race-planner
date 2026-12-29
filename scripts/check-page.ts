@@ -482,6 +482,14 @@ async function checkNames(port: number, origin: string): Promise<string[]> {
   await page.waitFor("!document.getElementById('card').hidden", "the card");
   const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
   if (!alt.includes("Weakest: Air bike.")) problems.push(`the text of the card is "${alt}"`);
+  // The widest name a user can type: one word of 22 wide letters, on a small phone.
+  await page.evaluate("document.querySelectorAll('details').forEach((e) => { e.open = true; })");
+  await page.evaluate(typeInto("#name-5", "W".repeat(22)));
+  for (const width of [320, 375]) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 812, deviceScaleFactor: 2, mobile: true });
+    const needed = await page.evaluate<number>("document.documentElement.scrollWidth");
+    if (needed > width) problems.push(`with a wide name, the page is ${needed} px wide at ${width} px`);
+  }
   await page.evaluate(typeInto("#name-5", "Bike"));
   if (!(await page.evaluate<boolean>("document.getElementById('card').hidden"))) problems.push("a card with the old name is still there");
   problems.push(...(await requestProblems(page, origin, loaded)));

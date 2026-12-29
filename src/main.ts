@@ -21,6 +21,9 @@ import { ParseError, raceOrder, SEGMENTS_PER_KIND } from "./types";
 
 const LANGUAGE_KEY = "language";
 
+/** The invented race for somebody without a file, written by npm run fixtures. */
+const EXAMPLE_URL = "./example-race.xml";
+
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
   if (!found) throw new Error(`The page has no #${id}.`);
@@ -33,6 +36,8 @@ const ui = {
   fileName: element("file-name"),
   fileError: element("file-error"),
   fileStatus: element("file-status"),
+  example: element<HTMLButtonElement>("example"),
+  exampleNote: element("example-note"),
   splits: element("splits"),
   splitsMethod: element("splits-method"),
   splitsDoubts: element("splits-doubts"),
@@ -289,13 +294,43 @@ function showPlanError(problem: { error: MessageKey; field: PlanField } | null):
 
 // Loading
 
-async function loadFile(file: File): Promise<void> {
+/** Counts the loads, so that a slow one cannot replace a race loaded after it. */
+let loads = 0;
+
+function startLoad(): number {
   showError(ui.fileError, null);
-  ui.fileName.textContent = file.name;
   ui.fileStatus.textContent = "";
   hideCard();
+  return ++loads;
+}
+
+async function loadFile(file: File): Promise<void> {
+  const load = startLoad();
+  ui.fileName.textContent = file.name;
   const buffer = await file.arrayBuffer();
-  const format = detectFormat(file.name, buffer);
+  if (load === loads) showRace(file.name, buffer, false);
+}
+
+/** Loads the invented race, which is a file of this site like any other. */
+async function loadExample(): Promise<void> {
+  const load = startLoad();
+  // Without this, choosing the same file again after the example would do nothing.
+  ui.file.value = "";
+  ui.fileName.textContent = t(state.language, "noFile");
+  let buffer: ArrayBuffer;
+  try {
+    const response = await fetch(EXAMPLE_URL);
+    if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+    buffer = await response.arrayBuffer();
+  } catch {
+    if (load === loads) failLoad("errorExample");
+    return;
+  }
+  if (load === loads) showRace(EXAMPLE_URL, buffer, true);
+}
+
+function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
+  const format = detectFormat(name, buffer);
   if (!format) return failLoad("errorUnknownFormat");
   let reading: RaceReading;
   try {
@@ -311,11 +346,12 @@ async function loadFile(file: File): Promise<void> {
   ui.marks.open = reading.method === "hand";
   ui.target.value = "";
   showError(ui.splitsError, null);
+  ui.exampleNote.hidden = !invented;
   ui.splits.hidden = false;
   ui.plan.hidden = false;
   applyTexts();
   updateFinish();
-  const texts: MessageKey[] = [METHOD_TEXT[reading.method]];
+  const texts: MessageKey[] = invented ? ["exampleNote"] : [METHOD_TEXT[reading.method]];
   if (!reading.confident && reading.method !== "hand") texts.push("splitsUnsure");
   ui.fileStatus.textContent = texts.map((key) => t(state.language, key)).join(" ");
 }
@@ -394,6 +430,7 @@ ui.file.addEventListener("change", () => {
   if (file) void loadFile(file);
 });
 
+ui.example.addEventListener("click", () => void loadExample());
 ui.make.addEventListener("click", () => makeCard(true));
 ui.target.addEventListener("input", () => {
   state.targetTouched = true;

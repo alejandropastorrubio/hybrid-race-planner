@@ -135,6 +135,55 @@ describe("readRace", () => {
     expect(reading.reasons.filter((reason) => reason === "reasonMissedPress")).toHaveLength(1);
   });
 
+  describe("without distance, points at the time that looks wrong", () => {
+    const RACE = [300, 260, 305, 150, 310, 210, 315, 280, 320, 290, 325, 100, 330, 200, 335, 400];
+    /** The race read from these pieces, with a heart rate that stays up until `rest` and then falls. */
+    const readPieces = (seconds: number[], rest = Infinity) => {
+      const laps = pieces(seconds);
+      const points = still(laps.at(-1)!.end).map((p) => ({
+        ...p,
+        heartRate: 170 - 90 * Math.exp(-p.time / 30) - (p.time > rest ? 60 * (1 - Math.exp((rest - p.time) / 45)) : 0),
+      }));
+      return readRace({ points, laps }, "fit");
+    };
+
+    it("names nothing when the 16 pieces look like a race", () => {
+      expect(readPieces(RACE)).toMatchObject({ confident: false, reasons: ["reasonNoDistance"], check: [] });
+    });
+
+    it("names a run far from the others and the stations next to it", () => {
+      const race = [...RACE];
+      race[6] = 440;
+      const reading = readPieces(race);
+      expect(reading.reasons).toEqual(["reasonNoDistance", "reasonOddRun"]);
+      expect(reading.check).toEqual([5, 6, 7]);
+      race[6] = 315;
+      race[0] = 230;
+      expect(readPieces(race).check).toEqual([0, 1]);
+    });
+
+    it("names a station as long as a run and a station together", () => {
+      const race = [...RACE];
+      race[9] = 640;
+      expect(readPieces(race)).toMatchObject({ reasons: ["reasonNoDistance", "reasonLongStation"], check: [9] });
+    });
+
+    it("names the last station when the recording goes on after the finish", () => {
+      const end = RACE.reduce((a, b) => a + b, 0);
+      // Without heart rate nothing says whether the race was over.
+      const laps = pieces([...RACE, 180]);
+      const doubtful = readRace({ points: still(end + 180).map(({ time, distance }) => ({ time, distance })), laps }, "fit");
+      expect(doubtful.seconds).toEqual(RACE);
+      expect(doubtful).toMatchObject({ reasons: ["reasonNoDistance", "reasonDoubtfulEnd"], check: [15] });
+      // A falling heart rate does. And 20 s before the watch was stopped are not worth a check.
+      for (const after of [180, 20]) {
+        const over = readPieces([...RACE, after], end);
+        expect(over.seconds, `${after} s`).toEqual(RACE);
+        expect(over, `${after} s`).toMatchObject({ reasons: ["reasonNoDistance"], check: [] });
+      }
+    });
+  });
+
   it("does not blame the watch for the laps a GPX file cannot hold", () => {
     // Every lap was pressed in this race; the format drops them.
     const reading = readRace(readActivity("gpx", read("simulation.gpx")), "gpx");

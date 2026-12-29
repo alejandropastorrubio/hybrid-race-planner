@@ -4,6 +4,8 @@
 // about two minutes:
 //
 //   PRESS_FILES=50 npx vitest run tests/splits-laps-presses.test.ts --silent=false
+//
+// PRESS_SEED=<number> draws other races, to try the method on some nobody has looked at.
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -17,6 +19,7 @@ import {
   type Scenario,
   type Simulation,
 } from "../scripts/make-race-files";
+import { findSplits } from "../src/app/session";
 import { parseFit } from "../src/parsers/fit";
 import { IMPOSSIBLE_RUN_SECONDS } from "../src/splits/lap-times";
 import { splitsFromLaps, type LapSplits } from "../src/splits/laps";
@@ -25,6 +28,7 @@ import { raceOrder, type Activity, type Lap } from "../src/types";
 /** A boundary further off than this means the laps were lined up wrongly. */
 const WRONG_SECONDS = 60;
 const FILES_PER_SCENARIO = Number(process.env.PRESS_FILES ?? 6);
+const SEED = Number(process.env.PRESS_SEED ?? DEFAULT_SEED + 5000);
 /** Fewer for the heart rate, which reads every file six times. */
 const HEART_RATE_FILES = Number(process.env.PRESS_FILES ?? 2);
 
@@ -157,7 +161,7 @@ function files(population: "fixed" | "varied", { laps }: Case, perScenario = FIL
   const out: File[] = [];
   for (let position = 0; position < FIXED.length; position++) {
     for (let k = 0; k < perScenario; k++) {
-      const seed = scenarioSeed(DEFAULT_SEED + 5000 + k, position);
+      const seed = scenarioSeed(SEED + k, position);
       const sim = simulate(population === "fixed" ? FIXED[position]! : variedScenario(seed + 7), seed);
       out.push({ sim, laps: laps(sim, mulberry32(seed + 11)) });
     }
@@ -173,7 +177,7 @@ function endings(population: "fixed" | "varied"): { pressInLastStation: File[]; 
   const out = { pressInLastStation: [] as File[], standingAfterFinish: [] as File[] };
   for (let position = 0; position < FIXED.length; position++) {
     for (let k = 0; k < HEART_RATE_FILES; k++) {
-      const seed = scenarioSeed(DEFAULT_SEED + 5000 + k, position);
+      const seed = scenarioSeed(SEED + k, position);
       const scenario = population === "fixed" ? FIXED[position]! : variedScenario(seed + 7);
       const sim = simulate({ ...scenario, cooldownLoops: 0 }, seed);
       const rng = mulberry32(seed + 17);
@@ -305,6 +309,75 @@ describe("how much depends on the heart rate", () => {
         expect(harder.wrong, name).toBeLessThanOrEqual(none.wrong);
         for (const score of [none, simple, harder]) expect(score.wrongConfident, name).toBe(0);
       }
+    }
+  });
+});
+
+/** What the page tells the user to check, next to what is really wrong. */
+interface Pointing {
+  /** Files with a boundary more than 60 s off, and those of them where the page names a wrong time. */
+  wrong: number;
+  wrongNamed: number;
+  /** Files with every boundary right, those of them where the page names a time, and how many it names in all. */
+  right: number;
+  rightNamed: number;
+  timesNamed: number;
+  wrongConfident: number;
+}
+
+function pointing(set: File[], distance: Distance, heartRate: HeartRate): Pointing {
+  const out: Pointing = { wrong: 0, wrongNamed: 0, right: 0, rightNamed: 0, timesNamed: 0, wrongConfident: 0 };
+  for (const { sim, laps } of set) {
+    const { segments, check, confident } = findSplits(toActivity(sim, laps, distance, heartRate))!;
+    const off = segments.map((s, i) =>
+      Math.max(Math.abs(s.start - sim.segments[i]!.start), Math.abs(s.end - sim.segments[i]!.end)),
+    );
+    if (off.some((seconds) => seconds > WRONG_SECONDS)) {
+      out.wrong++;
+      if (confident) out.wrongConfident++;
+      if (check.some((i) => off[i]! > WRONG_SECONDS)) out.wrongNamed++;
+    } else {
+      out.right++;
+      if (check.length > 0) out.rightNamed++;
+      out.timesNamed += check.length;
+    }
+  }
+  return out;
+}
+
+describe("pointing at the time that is wrong", () => {
+  it("names a wrong time in most wrong results", { timeout: 240_000 }, () => {
+    const populations = ["fixed", "varied"] as const;
+    const sets: Array<{ name: string; distance: Distance; set: File[] }> = [
+      { name: "1 extra, with distance", test: CASES[2]!, distance: "recorded" as const },
+      { name: "1 extra, without distance", test: CASES[2]!, distance: "zero" as const },
+      { name: "1 missed and 1 extra, without distance", test: CASES[4]!, distance: "zero" as const },
+      { name: "Every press, without distance", test: CASES[0]!, distance: "zero" as const },
+    ].map(({ name, test, distance }) => {
+      const set = populations.flatMap((p) => files(p, test, HEART_RATE_FILES));
+      return { name, distance, set };
+    });
+    sets.push({ name: "1 extra in the last station, without distance", distance: "zero", set: populations.flatMap((p) => endings(p).pressInLastStation) });
+    const rows = sets.flatMap(({ name, distance, set }) =>
+      (["none", "simple", "harder"] as const).map((heart) => ({ name, heart, result: pointing(set, distance, heart) })),
+    );
+    console.log(
+      [
+        "| Case | Heart rate | Wrong | of which a wrong time is named | Right | of which a time is named | Times named per right file |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        ...rows.map(
+          ({ name, heart, result: r }) =>
+            `| ${name} | ${heart} | ${r.wrong} | ${r.wrongNamed} | ${r.right} | ${r.rightNamed} | ${(r.timesNamed / r.right).toFixed(1)} |`,
+        ),
+      ].join("\n"),
+    );
+    const sum = (key: keyof Pointing) => rows.reduce((total, { result }) => total + result[key], 0);
+    expect(sum("wrong")).toBeGreaterThan(0);
+    expect(sum("wrongNamed") / sum("wrong")).toBeGreaterThanOrEqual(0.85);
+    expect(sum("wrongConfident")).toBe(0);
+    // A race with every press names a time for nothing in about a third of the files without heart rate, and in few with an easy one.
+    for (const { name, heart, result } of rows.filter((r) => r.name.startsWith("Every press"))) {
+      expect(result.rightNamed / result.right, `${name}, ${heart}`).toBeLessThanOrEqual(heart === "simple" ? 0.05 : 0.5);
     }
   });
 });

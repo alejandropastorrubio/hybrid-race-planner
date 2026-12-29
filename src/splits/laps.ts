@@ -27,6 +27,9 @@
 // - If an estimated boundary leaves a run that is much too short or too long,
 //   that line-up gets more expensive and the search is repeated.
 //
+// - A result that is not sure says which times look wrong: a run much shorter or
+//   longer than the others, a station as long as a run and a station together,
+//   and a finish with a recording that goes on after it.
 // - Every segment lasts a second or more. A lap too short for the segments it
 //   would cover is not used for them, and estimated boundaries are kept apart.
 //
@@ -57,6 +60,12 @@ export type LapWarning =
   | { code: "missed-lap-press"; segment: { kind: SegmentKind; index: number } }
   | { code: "extra-lap-press"; segment: { kind: SegmentKind; index: number } }
   | { code: "impossible-time"; segment: { kind: SegmentKind; index: number } }
+  /** This run is much shorter or much longer than the others: a boundary next to it may be wrong. */
+  | { code: "odd-run"; segment: { kind: SegmentKind; index: number } }
+  /** This station takes as long as a run and a usual station together: it may hold both. */
+  | { code: "long-station"; segment: { kind: SegmentKind; index: number } }
+  /** The recording goes on after the finish, and nothing says that the race was over. */
+  | { code: "doubtful-end" }
   | { code: "no-distance" };
 
 export interface LapSplits {
@@ -84,7 +93,9 @@ const TOLERANCE_SHARE = 0.6;
 /** The result is not confident when the distance of any group is off by more than this share of the most. */
 const CONFIDENT_MISFIT = 0.3;
 /** Nor when a run takes this many times what the others suggest: it may hold part of a station. */
-const SLOW_RUN_RATIO = 1.2;
+const ODD_RUN_RATIO = 1.2;
+/** A shorter lap after the finish does not put the finish in doubt. */
+const MIN_LEFT_OVER_SECONDS = 60;
 const DEFAULT_RUN_METRES = 1000;
 const MAX_GROUP = 3;
 /** Races settle in two or three searches. The limit keeps a file with many laps that is not a race from taking seconds. */
@@ -205,24 +216,36 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
     start: boundaries[i]!.time,
     end: boundaries[i + 1]!.time,
   }));
+  const doubts: LapWarning[] = [];
   let slowRun = false;
-  for (const segment of segments) {
-    if (segment.kind !== "run") continue;
-    const seconds = segment.end - segment.start;
-    if (seconds < IMPOSSIBLE_RUN_SECONDS) {
-      warnings.push({ code: "impossible-time", segment: { kind: segment.kind, index: segment.index } });
-    }
-    slowRun ||= seconds > SLOW_RUN_RATIO * expectedRunSeconds(typicalRun, segment.index);
+  for (const { kind, index, start, end } of segments) {
+    if (kind !== "run") continue;
+    if (end - start < IMPOSSIBLE_RUN_SECONDS) warnings.push({ code: "impossible-time", segment: { kind, index } });
+    const ratio = (end - start) / expectedRunSeconds(typicalRun, index);
+    slowRun ||= ratio > ODD_RUN_RATIO;
+    if (ratio > ODD_RUN_RATIO || ratio < 1 / ODD_RUN_RATIO) doubts.push({ code: "odd-run", segment: { kind, index } });
   }
-  // A short lap right after the race may be the end of the last station, pressed by mistake.
-  const nextLap = laps[end];
-  const doubtfulEnd = nextLap !== undefined && lapMetres[end]! < STATION_SHARE * runMetres;
+  const stations = segments.filter((s) => s.kind === "station").map((s) => s.end - s.start);
+  const usualStation = [...stations].sort((a, b) => a - b)[SEGMENTS_PER_KIND >> 1]!;
+  stations.forEach((seconds, i) => {
+    const index = i + 1;
+    if (seconds > usualStation + expectedRunSeconds(typicalRun, index)) doubts.push({ code: "long-station", segment: { kind: "station", index } });
+  });
+  // A lap right after the race may be the end of the last station, pressed by
+  // mistake. Not when it covers the distance of a run.
+  const noRun = (k: number) => !(lapMetres[k]! >= STATION_SHARE * runMetres);
+  const doubtfulEnd = end < laps.length && noRun(end);
+  // Stopping the watch a few seconds after the finish is normal and moves the
+  // finish by no more than that, so the first long lap decides.
+  const after = laps.findIndex((lap, k) => k >= end && lap.end - lap.start >= MIN_LEFT_OVER_SECONDS);
+  if (after >= 0 && noRun(after) && !heart.resting(after)) doubts.push({ code: "doubtful-end" });
   const confident =
     hasDistance &&
     !doubtfulEnd &&
     !slowRun &&
     warnings.every((w) => w.code === "laps-before-race" || w.code === "laps-after-race") &&
     worstMisfit <= CONFIDENT_MISFIT;
+  if (!confident) warnings.push(...doubts);
   return { segments, boundaries, warnings, confident };
 }
 

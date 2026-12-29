@@ -96,6 +96,16 @@ function lapDoubts(laps: LapSplits): Pick<FoundSplits, "reasons" | "check"> {
     } else if (warning.code === "impossible-time") {
       reasons.add("reasonImpossibleTime");
       check.push(position(warning.segment));
+    } else if (warning.code === "odd-run") {
+      reasons.add("reasonOddRun");
+      // The time that is wrong came from a station next to the run, or went to it.
+      check.push(position(warning.segment) - 1, position(warning.segment), position(warning.segment) + 1);
+    } else if (warning.code === "long-station") {
+      reasons.add("reasonLongStation");
+      check.push(position(warning.segment));
+    } else if (warning.code === "doubtful-end") {
+      reasons.add("reasonDoubtfulEnd");
+      check.push(raceOrder().length - 1);
     }
   }
   return { reasons: [...reasons], check: positions(check) };

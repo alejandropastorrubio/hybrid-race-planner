@@ -34,6 +34,9 @@ export const en = {
   reasonMissedPress: "A button press seems to be missing.",
   reasonExtraPress: "There seems to be an extra button press.",
   reasonImpossibleTime: "A run came out too short to be real.",
+  reasonOddRun: "A run is much shorter or longer than the others. A button press next to it may be missing or extra.",
+  reasonLongStation: "A station takes as long as a run and a station together. A button press may be missing in it.",
+  reasonDoubtfulEnd: "The recording goes on after the finish that was found. If you were still at the last station, make its time longer.",
   checkFirst: "Check these times first: {segments}.",
   tipLapMode:
     "Next time, choose a mode on the watch that saves laps and distance, such as running, and press the lap button when you enter and when you leave each station.",

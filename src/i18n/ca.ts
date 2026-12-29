@@ -36,6 +36,9 @@ export const ca: Record<MessageKey, string> = {
   reasonMissedPress: "Sembla que hi falta una pulsació del botó.",
   reasonExtraPress: "Sembla que hi ha una pulsació de més.",
   reasonImpossibleTime: "Una carrera surt massa curta per ser real.",
+  reasonOddRun: "Una carrera és molt més curta o més llarga que les altres. Hi pot faltar o sobrar una pulsació al costat.",
+  reasonLongStation: "Una estació dura tant com una carrera i una estació juntes. Hi pot faltar una pulsació.",
+  reasonDoubtfulEnd: "L'enregistrament continua després de l'arribada trobada. Si encara eres a l'última estació, allarga'n el temps.",
   checkFirst: "Revisa primer aquests temps: {segments}.",
   tipLapMode:
     "La pròxima vegada, tria al rellotge un mode que desi voltes i distància, com el de córrer, i prem el botó de volta en entrar i en sortir de cada estació.",

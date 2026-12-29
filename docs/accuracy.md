@@ -29,7 +29,7 @@ One of the three scenarios has a missed press of its own, except in the rows wit
 
 ### Missed and extra presses, with and without distance
 
-Some watch modes record no distance, so there only the times and the heart rate can say which piece is a run. `PRESS_FILES=50 npx vitest run tests/splits-laps-presses.test.ts --silent=false` prints the numbers of this section and the next, in a few minutes. Each cell is the number of wrong files out of 150. "Scenarios" are the three sets of paces used while the method was written. "Varied" athletes have paces and station times drawn at random around them. Both groups were looked at while the method was written, so neither is a blind test.
+Some watch modes record no distance, so there only the times and the heart rate can say which piece is a run. `PRESS_FILES=50 npx vitest run tests/splits-laps-presses.test.ts --silent=false` prints the numbers of this section and the next two, in about five minutes. Each cell is the number of wrong files out of 150. "Scenarios" are the three sets of paces used while the method was written. "Varied" athletes have paces and station times drawn at random around them. Both groups were looked at while the method was written, so neither is a blind test.
 
 | Case | With distance: scenarios / varied | Without distance: scenarios / varied |
 | --- | --- | --- |
@@ -73,7 +73,38 @@ Each cell is the number of wrong files out of 300, scenarios and varied athletes
 
 Without a heart rate the method always takes the likelier ending, which is a press at the finish. That is why it is wrong in almost every race of the row before the last. With one, 87% of them come out right even in the harder version.
 
-Both versions of the heart rate are invented, and so are the numbers at the top of `src/splits/heart-rate.ts`. They were chosen after looking at results on files like these. Nobody has checked them against a real recording. A short press just before the end of the race is the hardest case: after a few seconds nobody's heart rate has come down.
+Both versions of the heart rate are invented, and so are the numbers at the top of `src/splits/heart-rate.ts`. They were chosen after looking at results on files like these. Nobody has checked them against a real recording. A press shortly before the end of the race is the hardest case: after a few seconds nobody's heart rate has come down.
+
+On other races, drawn after the method was finished (`PRESS_SEED=772026 PRESS_FILES=25` before the same command, 150 files per case), one extra press gives 16 / 0 / 3 wrong files with distance and 18 / 1 / 5 without. In the last station it gives 149 / 0 / 12 and 149 / 1 / 13, and standing still after the finish gives none.
+
+### Does the page point at the time that is wrong?
+
+When the result is not sure, the page names the times to check first. These are the pieces next to a press that seems missing or extra, runs under two minutes, and three more signs:
+
+- A run is more than 20% longer or shorter than the others suggest. The page names it and the station on each side.
+- A station takes as long as a run and a station together. The page names it.
+- The recording goes on for a minute or more after the finish. The page says so and names the last station. It does not when the athlete went on running, or when the heart rate fell after the finish.
+
+"Wrong" files have a boundary more than 60 s off. "Pointed at" counts those where at least one of the times named is next to such a boundary. The last two columns are the price: files where everything is right and the page names a time. Each case has 300 files. "Before" is the method without these three signs.
+
+| Case | Heart rate | Wrong | Pointed at: before / now | Right | A time named: before / now |
+| --- | --- | --- | --- | --- | --- |
+| 1 extra, with distance | none | 14 | 0 / 14 | 286 | 227 / 230 |
+| | simple | 0 | 0 / 0 | 300 | 241 / 241 |
+| | harder | 4 | 0 / 4 | 296 | 237 / 239 |
+| 1 extra, without distance | none | 21 | 0 / 20 | 279 | 263 / 276 |
+| | simple | 0 | 0 / 0 | 300 | 284 / 284 |
+| | harder | 6 | 0 / 6 | 294 | 278 / 285 |
+| 1 missed and 1 extra, without distance | none | 59 | 11 / 56 | 241 | 238 / 241 |
+| | simple | 19 | 8 / 18 | 281 | 278 / 279 |
+| | harder | 37 | 10 / 33 | 263 | 260 / 261 |
+| Every press, without distance | none | 0 | 0 / 0 | 300 | 0 / 101 |
+| | simple | 0 | 0 / 0 | 300 | 0 / 7 |
+| | harder | 0 | 0 / 0 | 300 | 0 / 57 |
+
+In the rows with an extra or a missed press, most right files name a time already, because the page always names the segment of that press. A right file with one missed and one extra press names 3 of the 16 times on average. The real price is in the rows with every press: without heart rate, a third of the right files name a time for nothing. Nearly all of them have a cool-down after the finish, which looks like the end of the last station.
+
+No wrong file is marked confident here, and the signs never make a result confident.
 
 ## Test data
 

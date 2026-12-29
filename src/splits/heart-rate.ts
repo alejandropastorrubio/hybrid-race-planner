@@ -21,12 +21,14 @@
 import type { Lap, Point } from "../types";
 import { cost } from "./lap-times";
 
-/** What the heart rate adds to the cost of a line-up, for lap k. Never negative. */
+/** What the heart rate says about lap k. The costs are added to those of a line-up and are never negative. */
 export interface HeartRateCosts {
   /** Lap k left out, before or after the race. */
   outside: (k: number) => number;
   /** Lap k used in the race. */
   inside: (k: number) => number;
+  /** True when the heart rate of lap k says clearly that it is not part of the race. */
+  resting: (k: number) => boolean;
 }
 
 const ASSUMED = {
@@ -49,6 +51,8 @@ const SETTLING_SECONDS = 60;
 const MIN_INSIDE_SECONDS = 150;
 /** Fewer readings than this in a lap say nothing. */
 const MIN_READINGS = 3;
+/** A lap is clearly at rest when that fits better than racing by this much: about 7 times as likely. */
+const CLEARLY_RESTING = 2;
 /** A sensor whose highest reading is less than this share above the lowest is stuck. */
 const MIN_RANGE = 0.1;
 
@@ -61,7 +65,7 @@ export function heartRateCosts(laps: readonly Lap[], points: readonly Point[]): 
     const seconds = end - start;
     const from = start + Math.min(SETTLING_SECONDS, seconds / 2);
     const settled = readings.filter((p) => p.time >= from && p.time <= end).map((p) => p.heartRate);
-    if (stuck || settled.length < MIN_READINGS) return { outside: 0, inside: 0 };
+    if (stuck || settled.length < MIN_READINGS) return { outside: 0, inside: 0, resting: false };
     const share = middleOf(settled) / usual;
     // After a few seconds of rest nobody's heart rate is down yet, so a high one says little.
     const rest = 1 - (1 - ASSUMED.rest) * (1 - Math.exp(-((from + end) / 2 - start) / ASSUMED.recoverySeconds));
@@ -70,9 +74,10 @@ export function heartRateCosts(laps: readonly Lap[], points: readonly Point[]): 
     return {
       outside: Math.max(0, difference),
       inside: seconds < MIN_INSIDE_SECONDS ? 0 : Math.max(0, -difference),
+      resting: difference <= -CLEARLY_RESTING,
     };
   });
-  return { outside: (k) => against[k]!.outside, inside: (k) => against[k]!.inside };
+  return { outside: (k) => against[k]!.outside, inside: (k) => against[k]!.inside, resting: (k) => against[k]!.resting };
 }
 
 function density(share: number, middle: number, spread: number): number {

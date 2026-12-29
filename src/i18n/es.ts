@@ -36,6 +36,9 @@ export const es: Record<MessageKey, string> = {
   reasonMissedPress: "Parece que falta una pulsación del botón.",
   reasonExtraPress: "Parece que hay una pulsación de más.",
   reasonImpossibleTime: "Una carrera sale demasiado corta para ser real.",
+  reasonOddRun: "Una carrera es mucho más corta o más larga que las demás. Puede faltar o sobrar una pulsación junto a ella.",
+  reasonLongStation: "Una estación dura tanto como una carrera y una estación juntas. Puede faltar una pulsación en ella.",
+  reasonDoubtfulEnd: "La grabación sigue después de la meta encontrada. Si aún estabas en la última estación, alarga su tiempo.",
   checkFirst: "Revisa primero estos tiempos: {segments}.",
   tipLapMode:
     "La próxima vez, elige en el reloj un modo que guarde vueltas y distancia, como el de correr, y pulsa el botón de vuelta al entrar y al salir de cada estación.",

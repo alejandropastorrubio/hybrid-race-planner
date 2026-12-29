@@ -61,7 +61,7 @@ export const en = {
   assumptionStationWeight: "Weight of station {n}",
   makeCard: "Make the card",
   saveCard: "Save the image",
-  shareCard: "Share the image",
+  shareCard: "Share it",
   errorShare: "The image could not be shared. Save it and send it from your photos.",
   targetsTitle: "Target for each run and station",
   targetNumber: "Number",

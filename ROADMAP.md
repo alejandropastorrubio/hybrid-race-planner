@@ -112,13 +112,13 @@ Small items found while peers checked each other's work.
   Needs: H27 and H28, which change the same files. Files: `src/splits/laps.ts`, `src/splits/lap-times.ts`, `src/app/session.ts`, `src/i18n/`, `tests/splits-laps-presses.test.ts`, `tests/app.test.ts`, `docs/accuracy.md`.
   Done when: a test measures, for one extra press and for one missed and one extra without distance, how many wrong results name a wrong time, and how many right ones name a time for nothing. Both numbers are in `docs/accuracy.md`, the first goes up clearly, and no result is marked confident that was not before.
 
-- [ ] **H38. The page checks in CI.** `scripts/check-page.ts` found faults that the unit tests cannot see, but somebody has to run it by hand. The runners of GitHub Actions come with Chrome.
+- [ ] **H38. The page checks in CI.** `scripts/check-page.ts` covers things that the unit tests cannot see, but somebody has to run it by hand. The runners of GitHub Actions come with Chrome.
   Needs: H35. Files: `.github/workflows/test.yml`, `scripts/check-page.ts`.
   Done when: CI runs it after the build, a page that is broken on purpose turns CI red, and five runs in a row pass without a change.
-- [ ] **H39. A wrong file does not take the race away.** Loading a file that cannot be read, or the invented race without a connection, hides the race that was on the page, with every time the user had corrected.
+- [ ] **H39. A wrong file does not take the race away.** Loading a file that cannot be read hides the race that was on the page, with every time the user had corrected. So does the invented race when it cannot be loaded.
   Needs: H29, H33. Files: `src/main.ts`, `scripts/check-page.ts`.
   Done when: after a failed load the page shows the error, and the race, its corrections and its plan are still there.
-- [ ] **H40. Words a new reader tripped on.** Somebody who had not seen the project read the first screen of the README and the pictures. "Behind the plan" sounds like a plan made before the race, and it is the target typed after it. The page says "heart rate" and the card "average pulse". The bar has no legend on the card.
+- [ ] **H40. Words a new reader tripped on.** Somebody who had not seen the project read the first screen of the README and the pictures. "Behind the plan" sounds like a plan made before the race, and it is the target typed after it. The page says "heart rate" and the card "average pulse". The bar has no legend on the card. When sharing fails, the page says to send the image from the user's photos, and an iPhone probably saves it in Files.
   Needs: H32, H33, H36. Files: `src/i18n/`, `src/card.ts`, `src/main.ts`, `docs/images/`, `public/preview.png`.
   Done when: the card says what it compares with, both use the same word in the three languages, the card stays readable at phone size, and another reader who has not seen the project can explain "behind" and the bar from the card alone.
 
@@ -153,7 +153,7 @@ From the review of 27 December 2026 (`docs/decisions/2026-12-27-front-of-the-pro
 
 ## Needs Alejandro
 
-- [ ] **H41. What to compare the stations with.** Needs Alejandro: a decision. The plan starts from the proportions of the same race, so the stations always come out on plan, and the card can only single out a run. An earlier race of the user would be a real reference: the page could load a second file and compare the two, with nothing leaving the device. Is that the next step, or is there a better reference?
+- [ ] **H41. What to compare the stations with.** Needs Alejandro: a decision. The plan starts from the proportions of the same race, so by default every station is ahead or behind by about the same share of its time, and the card can only single out a run. An earlier race of the user would be a real reference: the page could load a second file and compare the two, with nothing leaving the device. Is that the next step, or is there a better reference?
 - [ ] **H42. The names of the stations.** Needs Alejandro: compare the table of `docs/stations.md` with the rulebook linked there, add the page number, and read the Spanish and Catalan names.
 
 - [ ] **H26. The page on a real phone.** Needs Alejandro: load the real HIIT file in this version, on the phone, and say whether the times come out right or how far off they are, and whether the times that the page says to check are the wrong ones. Also press "Share it", add the page to the home screen and open it in flight mode. If possible, also try it in Safari and with VoiceOver or TalkBack. Everything so far was tested on synthetic files in Chrome on Linux.

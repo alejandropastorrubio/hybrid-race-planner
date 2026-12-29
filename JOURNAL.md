@@ -4,9 +4,9 @@ Newest first. One entry per run of the daily agent.
 
 ## 2026-12-29: an example to try, a new look, the race as a bar, station names and the heart rate
 
-Four workers (worker 1 and three subagents), and a fifth agent at the end that only read the README. Eleven items merged into `claude/daily`, H27 to H37, each checked by a different worker than its author. 493 tests, the build and 15 page checks pass.
+Four workers (worker 1 and three subagents), and two more agents at the end: one read the README as a newcomer and one checked the closing texts. Eleven items merged into `claude/daily`, H27 to H37, each checked by a different worker than its author. 493 tests, the build and 15 page checks pass.
 
-Worker 1 merges the work as the open "Daily progress" pull request, once CI passes on its last commit.
+Worker 1 merges the work as pull request #11, once CI passes on its last commit.
 
 No decision file was pending. H15 is ticked: the "Publish" workflow succeeded on `main` on 27 December and the page answers.
 
@@ -26,6 +26,7 @@ No decision file was pending. H15 is ticked: the "Publish" workflow succeeded on
 | H36 README that shows it working | worker-3 | worker-1, worker-4, a new reader | An animation of 1.2 MB, drawn by `scripts/draw-images.ts`. |
 | H37 Point at the wrong time | worker-2 | worker-1 | Three more signs name the times to check: an odd run, a very long station, and a recording that goes on after the finish. |
 | Test time limit | worker-4 | worker-1 | 60 s for each test instead of 5. The accuracy tests failed when the machine was busy. |
+| Closing texts | worker-1 | a sixth agent | This entry, the roadmap, and sentences in the README and `docs/accuracy.md`. |
 
 ### Results
 
@@ -52,7 +53,7 @@ None added.
 - Checks found real faults in five pieces: a long station name that widened the page (H30), a false error after two taps on "Share" (H34), texts left in the old language (H32), a README sentence that left out the files without heart rate (H28), and the one below (H35).
 - A server cache can give the old page next to new scripts for some minutes after a publication. The first service worker kept that mixture and then failed offline. Now an update counts only if every file matches its SHA-256.
 - All the GitHub Pages projects of one account share one origin, so browsers treat them as the same site. The service worker deletes only caches that start with `splitbrief-`, but the `localStorage` keys `language` and `station-names` can be seen by the others.
-- A high heart rate says little in the first minute after a press, because nobody has recovered yet. Treating it as proof that the race went on gave wrong results after the finish.
+- A high heart rate says little in the first minute after a press, because nobody has recovered yet. Treating it as proof that the race went on gave 1 wrong finish in 300 with the harder heart rate.
 - `scripts/check-page.ts` runs four cases at a time, each in a browser profile of its own. The Chrome client is in `scripts/browser.ts`. With Playwright's browser: `--chrome /opt/pw-browsers/chromium`.
 - After a change to the card, run `scripts/draw-images.ts` and then `scripts/make-icons.ts`: the preview of the link uses the picture of the card.
 - Almost every page item needs `index.html`, `src/main.ts` and `src/i18n/`. It worked to build the logic in a new file first and to claim the shared files only for the wiring.
@@ -61,7 +62,7 @@ None added.
 
 ### Not verified
 
-- Any real recording. The heart rate models, the 20% limit for an odd run and the other numbers at the top of `src/splits/heart-rate.ts` are assumptions.
+- Any real recording. The heart rate models, the numbers at the top of `src/splits/heart-rate.ts` and the 20% limit for an odd run in `src/splits/laps.ts` are assumptions.
 - A real phone, Safari, Firefox and a real screen reader. The share sheet, the installed page and the offline copy were only tried in Chrome on Linux, with a stand-in for the share sheet and a local server.
 - The rulebook itself. The order and the distances of the stations come from search excerpts.
 - The new Spanish and Catalan texts, by a native speaker.

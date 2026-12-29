@@ -45,6 +45,9 @@ export const en = {
   markLength: "Lasts",
   runNote:
     "Each run goes from the start line, or from leaving a station, to entering the next station, so it includes the walk through the transition area. Your 1 km time is shorter.",
+  glanceAlt:
+    "The race to scale. Runs with the transition: {runs}, {runShare}% of the time. Stations: {stations}. Longest run: {run}, {runTime}. Longest station: {station}, {stationTime}.",
+  glancePulse: "Heart rate: {average} on average, {highest} at most",
   editSplits: "Correct the splits",
   segmentRun: "Run {n}",
   segmentStation: "Station {n}",
@@ -92,6 +95,8 @@ export const en = {
   stationWeights: "Time of each station compared with the others",
   cardTitle: "Debrief card",
   cardAlt: "Card with the 16 times. Finish time {finish}, {difference}. Strongest: {strongest}. Weakest: {weakest}.",
+  exampleCard: "Invented race",
+  cardPulse: "Average pulse: {average}",
 } as const;
 
 export type MessageKey = keyof typeof en;

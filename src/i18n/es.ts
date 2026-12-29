@@ -47,6 +47,9 @@ export const es: Record<MessageKey, string> = {
   markLength: "Dura",
   runNote:
     "Cada carrera va desde la salida, o desde que dejas una estación, hasta que entras en la siguiente, así que incluye el paso por la zona de transición. Tu tiempo en 1 km es menor.",
+  glanceAlt:
+    "La carrera a escala. Carreras con la transición: {runs}, el {runShare} % del tiempo. Estaciones: {stations}. Carrera más larga: {run}, {runTime}. Estación más larga: {station}, {stationTime}.",
+  glancePulse: "Pulso: {average} de media, {highest} como máximo",
   editSplits: "Corrige los parciales",
   segmentRun: "Carrera {n}",
   segmentStation: "Estación {n}",
@@ -94,4 +97,6 @@ export const es: Record<MessageKey, string> = {
   stationWeights: "Tiempo de cada estación comparado con las demás",
   cardTitle: "Tarjeta de resumen",
   cardAlt: "Tarjeta con los 16 tiempos. Tiempo final {finish}, {difference}. Mejor: {strongest}. Peor: {weakest}.",
+  exampleCard: "Carrera inventada",
+  cardPulse: "Pulso medio: {average}",
 };

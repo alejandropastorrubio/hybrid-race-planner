@@ -154,13 +154,19 @@ describe("drawTimeline", () => {
     });
   });
 
-  it("tells runs from stations by height and number, not only by colour", () => {
-    const { rects, texts } = record(TIMES);
+  it.each([
+    ["with heart rate", pulse(0, TOTAL)],
+    ["without", []],
+  ])("tells runs from stations by height and number, not only by colour, %s", (_, samples) => {
+    const { rects, texts } = record(TIMES, samples);
     const [run, station] = [rects[0]!, rects[1]!];
     expect(station.height).toBeGreaterThan(1.5 * run.height);
     expect(texts.map(({ text }) => text)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
-    // The numbers stand between the pulse and the bar, without touching either.
-    for (const { y } of texts) expect(y).toBeLessThan(station.y);
+    // Digits of 36 px are about 26 px tall, and have to stand inside the box and over the bar.
+    for (const { y } of texts) {
+      expect(y).toBeLessThan(station.y);
+      expect(y - 26).toBeGreaterThan(box.y);
+    }
   });
 
   it("keeps the pulse above the numbers", () => {

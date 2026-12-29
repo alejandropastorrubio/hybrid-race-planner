@@ -155,11 +155,12 @@ export function timelineFacts({ pieces }: Timeline): TimelineFacts {
   };
 }
 
-// Sizes, as parts of the height of the picture. From the top: the heart rate,
-// the numbers of the stations, the bar.
-const PULSE_BAND = { top: 0, height: 0.38 };
-const NUMBERS_AT = 0.6;
-const BAR = { station: 0.35, run: 0.2 };
+// Sizes on the card, as parts of the height of the picture. From the top: the
+// heart rate, the numbers of the stations, the bar.
+const PULSE_BAND = 0.38;
+const WITH_PULSE = { numbers: 0.6, station: 0.35, run: 0.2 };
+/** Without heart rate the bar takes its room. */
+const WITHOUT_PULSE = { numbers: 0.22, station: 0.72, run: 0.42 };
 
 /** The canvas calls the picture uses. A CanvasRenderingContext2D has them all. */
 export interface TimelineCanvas {
@@ -187,7 +188,7 @@ export interface TimelineStyle {
   font: string;
 }
 
-/** Paints the picture in a box of the canvas. Without heart rate it leaves its band empty. */
+/** Paints the picture in a box of the canvas. */
 export function drawTimeline(
   ctx: TimelineCanvas,
   { pieces, heartRate }: Timeline,
@@ -195,8 +196,10 @@ export function drawTimeline(
   style: TimelineStyle,
 ): void {
   const bottom = box.y + box.height;
+  const pulse = heartRate?.lines ?? [];
+  const sizes = pulse.length > 0 ? WITH_PULSE : WITHOUT_PULSE;
   for (const { kind, index, from, part } of pieces) {
-    const height = BAR[kind] * box.height;
+    const height = sizes[kind] * box.height;
     const x = box.x + from * box.width;
     // Two pixels of background between pieces, unless the piece is too short for them.
     const width = Math.max(1, part * box.width - 2);
@@ -208,15 +211,15 @@ export function drawTimeline(
     ctx.fillStyle = style.number;
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    ctx.fillText(String(index), x + width / 2, box.y + NUMBERS_AT * box.height);
+    ctx.fillText(String(index), x + width / 2, box.y + sizes.numbers * box.height);
   }
-  for (const line of heartRate?.lines ?? []) {
+  for (const line of pulse) {
     ctx.strokeStyle = style.pulse;
     ctx.lineWidth = 5;
     ctx.lineJoin = "round";
     ctx.beginPath();
     line.forEach(({ x, y }, i) => {
-      const [px, py] = [box.x + x * box.width, box.y + (PULSE_BAND.top + (1 - y) * PULSE_BAND.height) * box.height];
+      const [px, py] = [box.x + x * box.width, box.y + (1 - y) * PULSE_BAND * box.height];
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     });

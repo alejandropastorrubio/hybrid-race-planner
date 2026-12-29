@@ -144,7 +144,14 @@ function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
     font: "",
     textAlign: "left" as CanvasTextAlign,
     textBaseline: "alphabetic" as CanvasTextBaseline,
+    strokeStyle: "",
+    lineWidth: 1,
+    lineJoin: "miter" as CanvasLineJoin,
     fillRect() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
     measureText(value: string) {
       return { width: [...value].reduce((sum, c) => sum + (c === "W" ? 0.95 : 0.56), 0) * sizeOf(this.font) };
     },
@@ -209,7 +216,8 @@ describe("drawCard", () => {
   ] as const)("in %s, heads the runs with %j, because they hold the walk to the next station", (language, lines) => {
     const ctx = recordingCanvas();
     drawCard(ctx, model, language);
-    const at = (value: string) => ctx.drawn.find((d) => d.text === value)!;
+    // The last "1" is the one of the table: the bar has its own, over station 1.
+    const at = (value: string) => ctx.drawn.filter((d) => d.text === value).at(-1)!;
     expect(lines.join(" ")).toBe(t(language, "runsColumn"));
     const [first, last] = lines.map(at);
     expect(first!.left).toBe(at("1").left);
@@ -243,7 +251,8 @@ describe("drawCard", () => {
 
   it("stays readable when every time is close to an hour", () => {
     const ctx = recordingCanvas();
-    const long = cardModel(segmentsFrom(DURATIONS.map(() => 3599)), makePlan(60));
+    const heartRate = [0, 5, 10].map((time) => ({ time, bpm: 200 }));
+    const long = cardModel(segmentsFrom(DURATIONS.map(() => 3599)), makePlan(60), { heartRate, invented: true });
     drawCard(ctx, long, "es");
     expectReadable(ctx.drawn);
   });
@@ -253,6 +262,31 @@ describe("drawCard", () => {
     const onPlan = cardModel(segmentsFrom(PLAN.targets.map((x) => x.seconds)), PLAN);
     drawCard(ctx, onPlan, "en");
     expect(ctx.drawn.map((d) => d.text)).toContain("On plan");
+  });
+
+  it.each(LANGUAGES)("in %s, says that an invented race is invented, and only then", (language) => {
+    const heartRate = Array.from({ length: 900 }, (_, i) => ({ time: 5 * i, bpm: 140 + (i % 30) }));
+    const invented = cardModel(segmentsFrom(DURATIONS), PLAN, { heartRate, invented: true });
+    expect(invented.timeline!.heartRate).not.toBeNull();
+    const [marked, plain] = [recordingCanvas(), recordingCanvas()];
+    drawCard(marked, invented, language);
+    drawCard(plain, model, language);
+    expectReadable(marked.drawn);
+    expect(marked.drawn.map((d) => d.text)).toContain(t(language, "exampleCard"));
+    expect(plain.drawn.map((d) => d.text)).not.toContain(t(language, "exampleCard"));
+    expect(marked.drawn.map((d) => d.text)).toContain(t(language, "cardPulse", { average: invented.timeline!.heartRate!.average }));
+  });
+
+  it("numbers the stations on the bar", () => {
+    const ctx = recordingCanvas();
+    drawCard(ctx, model, "en");
+    expect(ctx.drawn.filter((d) => /^[1-8]$/.test(d.text))).toHaveLength(8 + 8);
+  });
+
+  it("still makes a card when every time is zero", () => {
+    const zero = cardModel(segmentsFrom(DURATIONS.map(() => 0)), PLAN);
+    expect(zero.timeline).toBeNull();
+    drawCard(recordingCanvas(), zero, "en");
   });
 
   it("keeps a slow race inside the card", () => {

@@ -9,6 +9,7 @@ import { parseTcx } from "../parsers/tcx";
 import { splitsFromLaps, type LapSplits } from "../splits/laps";
 import { splitsFromPace, type PaceSplits } from "../splits/pace";
 import { DEFAULT_ASSUMPTIONS, PlanError, assumptionsFromTimes, makePlan } from "../plan";
+import type { HeartRateSample } from "../timeline";
 import { SEGMENTS_PER_KIND, raceOrder, type Activity, type Lap, type Plan, type Segment, type SegmentKind } from "../types";
 
 export type FileFormat = "fit" | "tcx" | "gpx";
@@ -125,6 +126,8 @@ export interface RaceReading {
   marks: Lap[];
   /** What to do next time, when a better file was possible. */
   tip: MessageKey | null;
+  /** The heart rate of the whole file. Empty without one, or when no race was found: then nobody knows where it starts. */
+  heartRate: HeartRateSample[];
 }
 
 /**
@@ -134,8 +137,13 @@ export interface RaceReading {
 export function readRace(activity: Activity, format: FileFormat): RaceReading {
   const found = findSplits(activity);
   const base = found
-    ? { start: found.segments[0]?.start ?? 0, seconds: durations(found.segments), method: found.method }
-    : { start: 0, seconds: raceOrder().map(() => null), method: "hand" as const };
+    ? {
+        start: found.segments[0]?.start ?? 0,
+        seconds: durations(found.segments),
+        method: found.method,
+        heartRate: activity.points.flatMap(({ time, heartRate }) => (heartRate === undefined ? [] : [{ time, bpm: heartRate }])),
+      }
+    : { start: 0, seconds: raceOrder().map(() => null), method: "hand" as const, heartRate: [] };
   if (found?.confident) {
     return { ...base, confident: true, reasons: [], check: [], marks: [], tip: null };
   }

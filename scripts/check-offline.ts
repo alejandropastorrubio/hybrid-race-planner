@@ -63,7 +63,7 @@ function publishNewVersion(directory: string): void {
   writeFileSync(worker, code.replace(JSON.stringify(before.files), JSON.stringify(after.files)).replace(before.version, after.version));
 }
 
-export async function checkOffline(chromePort: number, dist: string): Promise<string[]> {
+export async function checkOffline(chromePort: number, dist = resolve(import.meta.dirname, "..", "dist")): Promise<string[]> {
   const problems: string[] = [];
   const directory = mkdtempSync(join(tmpdir(), "check-offline-"));
   cpSync(dist, directory, { recursive: true });

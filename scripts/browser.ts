@@ -129,12 +129,17 @@ export async function startChrome(command: string): Promise<{ stop: () => void; 
 export const typeInto = (selector: string, value: string, event = "input") =>
   `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("${event}", { bubbles: true })); })()`;
 
-/** Opens the page at phone size. */
+/**
+ * Opens the page at phone size, in a profile of its own: cases that run at the
+ * same time do not see what another one keeps in the browser.
+ */
 export async function openPage(port: number, origin: string): Promise<Cdp> {
-  const target = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json()) as {
-    webSocketDebuggerUrl: string;
-  };
-  const page = await Cdp.open(target.webSocketDebuggerUrl);
+  const version = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl: string };
+  const browser = await Cdp.open(version.webSocketDebuggerUrl);
+  const { browserContextId } = await browser.send<{ browserContextId: string }>("Target.createBrowserContext");
+  const { targetId } = await browser.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", browserContextId });
+  browser.close();
+  const page = await Cdp.open(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
   await page.send("Network.enable");
   await page.send("Page.enable");
   await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });

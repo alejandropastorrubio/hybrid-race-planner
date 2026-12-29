@@ -320,11 +320,23 @@ button,
   padding: 0.5rem 1rem;
   border: 0;
   border-radius: 0.5rem;
+  text-align: center;
   background: var(--accent);
   color: var(--background);
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.actions > * {
+  flex: 1 1 auto;
+  width: auto;
 }
 
 /* A second choice next to a main one. */

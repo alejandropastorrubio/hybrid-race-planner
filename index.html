@@ -124,7 +124,11 @@
       <section id="card" aria-labelledby="card-title" hidden>
         <h2 id="card-title" tabindex="-1" data-i18n="cardTitle">Debrief card</h2>
         <img id="card-image" alt="" width="1080" height="1350" />
-        <a id="save" class="button" download="race-card.png" data-i18n="saveCard">Save the image</a>
+        <div class="actions">
+          <a id="save" class="button" download="race-card.png" data-i18n="saveCard">Save the image</a>
+          <button id="share" class="secondary" type="button" data-i18n="shareCard" hidden>Share it</button>
+        </div>
+        <p id="share-error" class="error" role="alert"></p>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

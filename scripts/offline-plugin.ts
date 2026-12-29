@@ -12,21 +12,19 @@ const WORKER = "sw.js";
 /** The pictures in PNG are for the home screen and for links in other apps. The page uses none. */
 const isKept = (name: string) => name !== WORKER && !/^[^/]+\.png$/.test(name);
 
-/** The files the page needs, as addresses relative to it, and a version that changes when any of them does. */
-export function filesToKeep(directory: string): { files: string[]; version: string } {
+const sha256 = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
+
+/** The files the page needs, as addresses relative to it with the SHA-256 of each, and a version that changes when any of them does. */
+export function filesToKeep(directory: string): { files: Record<string, string>; version: string } {
   const names = readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(directory.length + 1).split(sep).join("/"))
     .filter(isKept)
     .sort();
-  const hash = createHash("sha256");
-  for (const name of names) {
-    const content = readFileSync(join(directory, name));
-    hash.update(`${name}\n${content.length}\n`).update(content);
-  }
   // The page is kept under its address, which is the folder.
-  const files = names.map((name) => (name === "index.html" ? "./" : `./${name.split("/").map(encodeURIComponent).join("/")}`));
-  return { files, version: hash.digest("hex").slice(0, 12) };
+  const address = (name: string) => (name === "index.html" ? "./" : `./${name.split("/").map(encodeURIComponent).join("/")}`);
+  const files = Object.fromEntries(names.map((name) => [address(name), sha256(readFileSync(join(directory, name)))]));
+  return { files, version: sha256(JSON.stringify(files)).slice(0, 12) };
 }
 
 export function offline(): Plugin {

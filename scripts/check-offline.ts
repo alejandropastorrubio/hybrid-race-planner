@@ -15,6 +15,8 @@ const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".j
 class Host {
   /** What it was asked for, as "GET /folder/file". */
   readonly asked: string[] = [];
+  /** A page to give instead of the published one, as a cache on the way does for some minutes after a publication. */
+  stalePage: Buffer | null = null;
   private server: Server | null = null;
   private port = 0;
   private readonly directory: string;
@@ -32,7 +34,7 @@ class Host {
       const file = name === null ? "" : resolve(this.directory, name);
       if (!file.startsWith(this.directory) || !existsSync(file)) return void response.writeHead(404).end();
       response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": "max-age=600" });
-      response.end(readFileSync(file));
+      response.end(name === "index.html" && this.stalePage ? this.stalePage : readFileSync(file));
     });
     await new Promise<void>((done) => server.listen(this.port, "127.0.0.1", done));
     const address = server.address();
@@ -52,7 +54,7 @@ class Host {
 /** Changes the page and the name of its script, as a build with new code does, and brings the list of files up to date. */
 function publishNewVersion(directory: string): void {
   const before = filesToKeep(directory);
-  const script = before.files.find((file) => file.endsWith(".js"))!;
+  const script = Object.keys(before.files).find((file) => file.endsWith(".js"))!;
   const renamed = script.replace(/\.js$/, "-new.js");
   renameSync(join(directory, script), join(directory, renamed));
   const page = join(directory, "index.html");
@@ -104,7 +106,20 @@ export async function checkOffline(chromePort: number, dist = resolve(import.met
     await reload();
     await use("without a connection");
 
+    // The new scripts are there, but a cache on the way still gives the old page.
+    host.stalePage = readFileSync(join(directory, "index.html"));
     publishNewVersion(directory);
+    await host.up();
+    await reload();
+    await page.evaluate("navigator.serviceWorker.getRegistration().then((r) => r.update()).catch(() => {})");
+    await page.waitFor("navigator.serviceWorker.getRegistration().then((r) => !r.installing && !r.waiting)", "the update to give up");
+    if ((await kept()) !== `splitbrief-${first}`) problems.push(`with an old page and new scripts, the copies are "${await kept()}"`);
+    await page.send("Network.clearBrowserCache");
+    await host.down();
+    await reload();
+    await use("without a connection, after half an update");
+
+    host.stalePage = null;
     await host.up();
     await reload();
     if (!(await isNew())) problems.push("the next visit with a connection still shows the old version");

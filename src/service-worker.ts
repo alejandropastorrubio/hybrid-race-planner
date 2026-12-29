@@ -23,8 +23,9 @@ interface RequestEvent extends WaitingEvent {
 }
 const worker = globalThis as unknown as Scope;
 
-// scripts/offline-plugin.ts writes these two after the build.
-const FILES = "__FILES__" as unknown as string[];
+// scripts/offline-plugin.ts writes these two after the build: the address of
+// each file with the SHA-256 of its content, and a version for all of them.
+const FILES = "__FILES__" as unknown as Record<string, string>;
 const VERSION = "__VERSION__";
 
 // Other sites can share this address, such as the author's other projects on
@@ -40,13 +41,28 @@ const PATIENCE = 3000;
 worker.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
+      const kept = await Promise.all(Object.entries(FILES).map(async ([file, hash]) => [file, await fetchExactly(file, hash)] as const));
       const cache = await caches.open(CACHE);
-      // "reload" goes past the browser's own cache, which can hold the old version.
-      await cache.addAll(FILES.map((file) => new Request(file, { cache: "reload" })));
+      await Promise.all(kept.map(([file, response]) => cache.put(file, response)));
       await worker.skipWaiting();
     })(),
   );
 });
+
+/**
+ * The file with this content, or an error. Right after a publication a server
+ * can still give an old page next to new scripts, and a copy with both would
+ * not work. The error stops the update: the old copy stays, and the browser
+ * tries again on the next visit.
+ */
+async function fetchExactly(file: string, hash: string): Promise<Response> {
+  // "reload" goes past the browser's own cache, which can hold the old version.
+  const response = await fetch(file, { cache: "reload" });
+  const digest = await crypto.subtle.digest("SHA-256", await response.clone().arrayBuffer());
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (!response.ok || hex !== hash) throw new Error(`${file} is not the one of version ${VERSION}.`);
+  return response;
+}
 
 worker.addEventListener("activate", (event) => {
   event.waitUntil(

@@ -43,27 +43,21 @@ function start(code: string, network: { current: Network }, caches = fakeCaches(
     skipWaiting: vi.fn(async () => {}),
   };
   const ask = async (request: Request | string, init?: { signal?: AbortSignal }) => {
-    const answer = network.current(typeof request === "string" ? request : request.url);
+    const answer = network.current(typeof request === "string" ? new URL(request, SITE).href : request.url);
     if (!init?.signal) return answer;
     return Promise.race([answer, new Promise<never>((_, fail) => init.signal!.addEventListener("abort", () => fail(new Error("aborted"))))]);
   };
   const open = async (name: string) => {
     const store = caches.stores.get(name) ?? new Map<string, Response>();
     caches.stores.set(name, store);
-    return {
-      addAll: async (requests: Request[]) => {
-        const answers = await Promise.all(requests.map((request) => ask(request)));
-        if (answers.some((answer) => !answer.ok)) throw new TypeError("A file is missing.");
-        requests.forEach((request, i) => store.set(request.url, answers[i]!));
-      },
-    };
+    return { put: async (address: string, answer: Response) => void store.set(new URL(address, SITE).href, answer) };
   };
   class SiteRequest extends Request {
     constructor(address: string, init?: RequestInit) {
       super(new URL(address, SITE), init);
     }
   }
-  new Function("globalThis", "caches", "fetch", "Request", code)(scope, { ...caches, open }, ask, SiteRequest);
+  new Function("globalThis", "caches", "fetch", code)(scope, { ...caches, open }, ask);
   const wait = async (type: string) => {
     let work: Promise<unknown> = Promise.resolve();
     listeners[type]!({ waitUntil: (promise: Promise<unknown>) => (work = promise) });
@@ -87,11 +81,12 @@ const worker = (directory = dist) => readFileSync(join(directory, "sw.js"), "utf
 const offline: Network = async () => {
   throw new TypeError("Failed to fetch");
 };
-/** A server with the files of a folder, each answered with its address and `mark`. */
+const content = (address: string) => readFileSync(join(dist, new URL(address, SITE).href.replace(SITE, "") || "index.html"), "utf8");
+/** A server with the built site, or with other files instead of some of them. */
 const online =
-  (mark = ""): Network =>
+  (instead: Record<string, string> = {}): Network =>
   async (address) =>
-    new Response(`${address.replace(SITE, "")}${mark}`);
+    new Response(instead[address.replace(SITE, "./")] ?? content(address));
 
 describe("the list of files", () => {
   it("has every file of the site but the pictures for the home screen", () => {
@@ -101,8 +96,8 @@ describe("the list of files", () => {
       .filter((name) => name !== "sw.js" && !name.endsWith(".png"))
       .map((name) => (name === "index.html" ? "./" : `./${name}`));
     const { files, version } = filesToKeep(dist);
-    expect([...files].sort()).toEqual(written.sort());
-    expect(files).toEqual(expect.arrayContaining(["./", "./example-race.xml", "./manifest.webmanifest"]));
+    expect(Object.keys(files).sort()).toEqual(written.sort());
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(["./", "./example-race.xml", "./manifest.webmanifest"]));
     expect(worker()).toContain(JSON.stringify(files));
     expect(worker()).toContain(version);
   });
@@ -119,31 +114,32 @@ describe("the list of files", () => {
 });
 
 describe("the service worker", () => {
+  const page = () => content("./");
+
   it("opens the whole site without a network after the first visit", async () => {
     const network = { current: online() };
     const site = start(worker(), network);
     await site.install();
     await site.activate();
     network.current = offline;
-    for (const file of filesToKeep(dist).files) {
-      const answer = await site.request(file)!;
-      expect(await answer.text(), file).toBe(file.slice(2));
+    for (const file of Object.keys(filesToKeep(dist).files)) {
+      expect(await (await site.request(file)!).text(), file).toBe(content(file));
     }
     // The same page with something after its address, as a shared link can have.
-    expect(await (await site.request("./?from=chat")!).text()).toBe("");
-    expect(await (await site.request("./index.html")!).text()).toBe("");
+    expect(await (await site.request("./?from=chat")!).text()).toBe(page());
+    expect(await (await site.request("./index.html")!).text()).toBe(page());
   });
 
   it("shows a new version on the next visit, and the old one while the server fails", async () => {
     const network = { current: online() };
     const site = start(worker(), network);
     await site.install();
-    network.current = online(" new");
-    expect(await (await site.request("./")!).text()).toBe(" new");
+    network.current = online({ "./": "new page", "./assets/index-new.js": "new script" });
+    expect(await (await site.request("./")!).text()).toBe("new page");
     // The files of a new version are not in the copy, so they come from the network.
-    expect(await (await site.request("./assets/index-new.js")!).text()).toBe("assets/index-new.js new");
+    expect(await (await site.request("./assets/index-new.js")!).text()).toBe("new script");
     network.current = async () => new Response("broken", { status: 503 });
-    expect(await (await site.request("./")!).text()).toBe("");
+    expect(await (await site.request("./")!).text()).toBe(page());
   });
 
   it("does not wait long for a network that does not answer", async () => {
@@ -157,7 +153,7 @@ describe("the service worker", () => {
     await vi.advanceTimersByTimeAsync(2900);
     expect(shown).toBeNull();
     await vi.advanceTimersByTimeAsync(200);
-    expect(shown).toBe("");
+    expect(shown).toBe(page());
   });
 
   it("removes its old copies and nobody else's", async () => {
@@ -170,10 +166,18 @@ describe("the service worker", () => {
     expect([...caches.stores.keys()].sort()).toEqual(["another-project", `splitbrief-${filesToKeep(dist).version}`]);
   });
 
-  it("keeps no half copy: without one file it does not install", async () => {
-    const site = start(worker(), { current: async (address) => new Response("", { status: address.endsWith(".css") ? 404 : 200 }) });
+  it.each<[string, Network]>([
+    ["a file is missing", async (address) => (address.endsWith(".css") ? new Response("", { status: 404 }) : online()(address))],
+    ["the server still gives the page of the version before", online({ "./": "old page" })],
+    ["the network goes away", offline],
+  ])("keeps the old copy, and no half of a new one, when %s", async (_, network) => {
+    const caches = fakeCaches();
+    const old = new Map([[SITE, new Response("old page")]]);
+    caches.stores.set("splitbrief-old", old);
+    const site = start(worker(), { current: network }, caches);
     await expect(site.install()).rejects.toThrow();
     expect(site.scope.skipWaiting).not.toHaveBeenCalled();
+    expect([...caches.stores]).toEqual([["splitbrief-old", old]]);
   });
 
   it("leaves other sites, other folders and anything sent alone", () => {

@@ -29,7 +29,7 @@ It works in Spanish, Catalan and English. **Your file never leaves your device**
 
 It is a first working version.
 
-- **On invented races:** without laps, it finds the splits with an average error of 3 to 4 seconds. With laps, one missed or one extra press confuses it in at most 1 of 300 races, or 6 if the heart rate is harder to read. If the watch saved the presses but no distance, both in the same race confuse it in 19 of 300, or 37. In all those cases it says that it is not sure. See [the measurements](docs/accuracy.md).
+- **On invented races:** without laps, it finds the splits with an average error of 3 to 4 seconds. With laps, one missed or one extra press confuses it in at most 1 of 300 races when the heart rate is easy to read, in 6 when it is harder, and in 19 when the file has none. If the watch saved the presses but no distance, both in the same race confuse it in 19, 37 and 59 of 300. In all those cases it says that it is not sure. See [the measurements](docs/accuracy.md).
 - **On real files:** one has been tried so far, with an earlier version. The watch had recorded it in its interval (HIIT) mode, which saves no laps and no distance, and the page found nothing. It can now read the button presses of that mode, but this has only been tested on invented files.
 - **On a phone:** checked at phone size in Chrome, with the keyboard alone and with an automatic accessibility check. Not yet tried on a real phone, in Safari or Firefox, or with a real screen reader.
 

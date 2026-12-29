@@ -4,7 +4,10 @@ import type { MessageKey } from "./en";
 export const es: Record<MessageKey, string> = {
   appTitle: "Splitbrief",
   pageTitle: "Splitbrief: parciales y plan para carreras híbridas",
-  appTagline: "Planifica y analiza una carrera de 8 km corriendo y 8 estaciones de ejercicio.",
+  introTitle: "Mira dónde ganaste y perdiste tiempo en tu carrera",
+  appTagline:
+    "Carga el archivo del reloj y tendrás el tiempo de cada tramo corriendo y de cada estación, un plan de ritmo y una tarjeta para compartir. Para carreras de 8 km corriendo y 8 estaciones de ejercicio.",
+  exampleCard: "Tarjeta de ejemplo, de una carrera inventada",
   privacyNote: "Tu archivo se lee en este dispositivo y nunca se sube.",
   language: "Idioma",
   loadFile: "Carga un archivo del reloj (FIT, TCX o GPX)",

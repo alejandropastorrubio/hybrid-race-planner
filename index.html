@@ -9,24 +9,30 @@
       content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="description" content="Plan and review a race of 8 km of running and 8 workout stations. Files stay on your device." />
-    <link rel="icon" href="data:," />
+    <meta name="theme-color" content="#0f2a21" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>Splitbrief: splits and a plan for hybrid races</title>
   </head>
   <body>
     <header>
-      <h1 data-i18n="appTitle">Splitbrief</h1>
-      <p data-i18n="appTagline">Plan and review a race of 8 km of running and 8 workout stations.</p>
-      <p class="note" data-i18n="privacyNote">Your file is read on this device and never uploaded.</p>
-      <p class="language">
-        <label for="language" data-i18n="language">Language</label>
-        <select id="language">
-          <option value="es" lang="es">Español</option>
-          <option value="ca" lang="ca">Català</option>
-          <option value="en" lang="en">English</option>
-        </select>
-      </p>
+      <div class="inner">
+        <div class="top">
+          <p class="brand"><img src="/icon.svg" alt="" width="32" height="32" /> <span data-i18n="appTitle">Splitbrief</span></p>
+          <label for="language" class="visually-hidden" data-i18n="language">Language</label>
+          <select id="language">
+            <option value="es" lang="es">Español</option>
+            <option value="ca" lang="ca">Català</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </div>
+        <div class="intro">
+          <h1 data-i18n="introTitle">See where you won and lost time in your race</h1>
+          <p data-i18n="appTagline">Load the file from your watch and get the time of each run and each station, a pacing plan and a card to share. For races of 8 km of running and 8 workout stations.</p>
+        </div>
+      </div>
     </header>
-    <main id="app">
+    <main id="app" class="inner">
+      <div class="work">
 
       <section aria-labelledby="file-label">
         <label id="file-label" for="file" class="file-label" data-i18n="loadFile">Load a watch file (FIT, TCX or GPX)</label>
@@ -38,6 +44,7 @@
           <span id="file-name" data-i18n="noFile">No file chosen</span>
         </div>
         <button id="example" class="secondary" type="button" data-i18n="tryExample">Or try an invented race</button>
+        <p class="note" data-i18n="privacyNote">Your file is read on this device and never uploaded.</p>
         <p id="file-error" class="error" role="alert"></p>
         <!-- Tells a screen reader what came out, without moving the focus. -->
         <p id="file-status" class="visually-hidden" role="status"></p>
@@ -121,11 +128,20 @@
         <button id="make" type="button" data-i18n="makeCard">Make the card</button>
       </section>
 
+      </div>
+      <div class="side">
+
+      <figure id="example-card">
+        <figcaption class="note" data-i18n="exampleCard">Example card, from an invented race</figcaption>
+      </figure>
+
       <section id="card" aria-labelledby="card-title" hidden>
         <h2 id="card-title" tabindex="-1" data-i18n="cardTitle">Debrief card</h2>
         <img id="card-image" alt="" width="1080" height="1350" />
         <a id="save" class="button" download="race-card.png" data-i18n="saveCard">Save the image</a>
       </section>
+
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

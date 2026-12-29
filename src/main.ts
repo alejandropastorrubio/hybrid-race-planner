@@ -17,6 +17,7 @@ import {
   type PlanSettings,
   type RaceReading,
 } from "./app/session";
+import { exampleCard } from "./example-card";
 import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
 import { LANGUAGES, pickLanguage, t, type Language, type MessageKey, type Params } from "./i18n";
 import { PARSE_ERROR_TEXT } from "./i18n/parse-errors";
@@ -76,6 +77,7 @@ const ui = {
   targetRows: element("target-rows"),
   planError: element("plan-error"),
   make: element<HTMLButtonElement>("make"),
+  exampleCard: element("example-card"),
   card: element("card"),
   cardTitle: element("card-title"),
   cardImage: element<HTMLImageElement>("card-image"),
@@ -144,6 +146,7 @@ function applyTexts(): void {
   }
   fillNames();
   applyNames();
+  drawExampleCard();
   const file = ui.file.files?.[0];
   if (file) ui.fileName.textContent = file.name;
   // Errors already shown are written again in the new language.
@@ -493,6 +496,17 @@ function failLoad(key: MessageKey, params: Params = {}): void {
 }
 
 // The card
+
+/** The card of the first screen. It goes away with the first race. */
+function drawExampleCard(): void {
+  ui.exampleCard.hidden = state.reading !== null;
+  if (state.reading) return;
+  const canvas = renderCard(exampleCard(), state.language);
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", t(state.language, "exampleCard"));
+  ui.exampleCard.querySelector("canvas")?.remove();
+  ui.exampleCard.prepend(canvas);
+}
 
 function hideCard(): void {
   ui.card.hidden = true;

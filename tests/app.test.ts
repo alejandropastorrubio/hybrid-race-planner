@@ -77,6 +77,15 @@ describe("readRace", () => {
   /** One sample every 5 s with the distance stuck at zero, as an interval mode writes it. */
   const still = (until: number) => Array.from({ length: Math.floor(until / 5) + 1 }, (_, i) => ({ time: i * 5, distance: 0, heartRate: 150 }));
 
+  it("gives the heart rate of the file, but not when nobody knows where the race starts", () => {
+    const activity = readActivity("tcx", read("race-fast.laps.tcx"));
+    const { heartRate } = readRace(activity, "tcx");
+    expect(heartRate).toHaveLength(activity.points.length);
+    expect(heartRate[10]).toEqual({ time: activity.points[10]!.time, bpm: activity.points[10]!.heartRate });
+    expect(readRace({ points: still(1800), laps: [] }, "tcx")).toMatchObject({ method: "hand", heartRate: [] });
+    expect(readRace({ ...activity, points: activity.points.map(({ time, distance }) => ({ time, distance })) }, "tcx").heartRate).toEqual([]);
+  });
+
   it("adds nothing to a result it is sure about", () => {
     const reading = readRace(readActivity("tcx", read("race-fast.laps.tcx")), "tcx");
     expect(reading).toMatchObject({ method: "laps", confident: true, reasons: [], check: [], marks: [], tip: null });
@@ -116,6 +125,63 @@ describe("readRace", () => {
     expect(reading.check).toEqual([4, 5]);
     expect(reading.marks).toEqual(laps);
     expect(reading.tip).toBe("tipLapMode");
+  });
+
+  it("points to the three times of a piece with two missed presses", () => {
+    // 14 pieces: run 3, station 3 and run 4 are one.
+    const laps = pieces([300, 250, 305, 260, 880, 270, 312, 300, 315, 230, 320, 410, 330, 205]);
+    const reading = readRace({ points: still(laps.at(-1)!.end), laps, lapSource: "sets" }, "fit");
+    expect(reading.check).toEqual([4, 5, 6]);
+    expect(reading.reasons.filter((reason) => reason === "reasonMissedPress")).toHaveLength(1);
+  });
+
+  describe("without distance, points at the time that looks wrong", () => {
+    const RACE = [300, 260, 305, 150, 310, 210, 315, 280, 320, 290, 325, 100, 330, 200, 335, 400];
+    /** The race read from these pieces, with a heart rate that stays up until `rest` and then falls. */
+    const readPieces = (seconds: number[], rest = Infinity) => {
+      const laps = pieces(seconds);
+      const points = still(laps.at(-1)!.end).map((p) => ({
+        ...p,
+        heartRate: 170 - 90 * Math.exp(-p.time / 30) - (p.time > rest ? 60 * (1 - Math.exp((rest - p.time) / 45)) : 0),
+      }));
+      return readRace({ points, laps }, "fit");
+    };
+
+    it("names nothing when the 16 pieces look like a race", () => {
+      expect(readPieces(RACE)).toMatchObject({ confident: false, reasons: ["reasonNoDistance"], check: [] });
+    });
+
+    it("names a run far from the others and the stations next to it", () => {
+      const race = [...RACE];
+      race[6] = 440;
+      const reading = readPieces(race);
+      expect(reading.reasons).toEqual(["reasonNoDistance", "reasonOddRun"]);
+      expect(reading.check).toEqual([5, 6, 7]);
+      race[6] = 315;
+      race[0] = 230;
+      expect(readPieces(race).check).toEqual([0, 1]);
+    });
+
+    it("names a station as long as a run and a station together", () => {
+      const race = [...RACE];
+      race[9] = 640;
+      expect(readPieces(race)).toMatchObject({ reasons: ["reasonNoDistance", "reasonLongStation"], check: [9] });
+    });
+
+    it("names the last station when the recording goes on after the finish", () => {
+      const end = RACE.reduce((a, b) => a + b, 0);
+      // Without heart rate nothing says whether the race was over.
+      const laps = pieces([...RACE, 180]);
+      const doubtful = readRace({ points: still(end + 180).map(({ time, distance }) => ({ time, distance })), laps }, "fit");
+      expect(doubtful.seconds).toEqual(RACE);
+      expect(doubtful).toMatchObject({ reasons: ["reasonNoDistance", "reasonDoubtfulEnd"], check: [15] });
+      // A falling heart rate does. And 20 s before the watch was stopped are not worth a check.
+      for (const after of [180, 20]) {
+        const over = readPieces([...RACE, after], end);
+        expect(over.seconds, `${after} s`).toEqual(RACE);
+        expect(over, `${after} s`).toMatchObject({ reasons: ["reasonNoDistance"], check: [] });
+      }
+    });
   });
 
   it("does not blame the watch for the laps a GPX file cannot hold", () => {
@@ -220,6 +286,13 @@ describe("a synthetic file all the way to a card", () => {
     const texts: string[] = [];
     const canvas: CardCanvas = {
       fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      lineJoin: "miter",
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      stroke: () => {},
       font: "",
       textAlign: "left",
       textBaseline: "alphabetic",
@@ -228,7 +301,7 @@ describe("a synthetic file all the way to a card", () => {
       measureText: (text) => ({ width: text.length * 20 }),
     };
     drawCard(canvas, model, "es");
-    expect(texts).toContain("Carrera 1");
-    expect(texts).toContain("Estación 8");
+    expect(texts).toContain("Carreras +");
+    expect(texts).toContain("Wall balls");
   });
 });

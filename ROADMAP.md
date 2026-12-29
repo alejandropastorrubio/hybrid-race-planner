@@ -101,52 +101,65 @@ Small items found while peers checked each other's work.
   Needs: H7. Files: `src/splits/pace.ts`, `tests/splits-pace.test.ts`.
   Done when: the mean GPX boundary error printed by `npx vitest run tests/splits-pace.test.ts --reporter=verbose` drops below its current 6.5-8.7 s without raising the TCX error, or the journal reports a clear negative result.
 
-- [ ] **H27. Estimated boundaries in order.** `splitInside` in `src/splits/laps.ts` can place two estimated boundaries at the same time, or up to 2 s in the wrong order, which gives a segment of zero or negative length. It was seen only on random lap lists. Also, when one lap holds three segments, the page marks two of the three times to check instead of all of them.
+- [x] **H27. Estimated boundaries in order.** `splitInside` in `src/splits/laps.ts` can place two estimated boundaries at the same time, or up to 2 s in the wrong order, which gives a segment of zero or negative length. It was seen only on random lap lists. Also, when one lap holds three segments, the page marks two of the three times to check instead of all of them.
   Needs: H22, H23. Files: `src/splits/laps.ts`, `src/app/session.ts`, `tests/splits-laps.test.ts`, `tests/app.test.ts`.
   Done when: no lap list in a random test gives a segment shorter than one second, the tables of `docs/accuracy.md` do not get worse, and a lap with two missed presses marks its three times.
-- [ ] **H28. The end of the race from the heart rate.** Most wrong results have the wrong start or end: an extra press in the last station looks the same as a press at the finish followed by standing still. The heart rate drops after the finish and may tell them apart.
+- [x] **H28. The end of the race from the heart rate.** Most wrong results have the wrong start or end: an extra press in the last station looks the same as a press at the finish followed by standing still. The heart rate drops after the finish and may tell them apart.
   Needs: H22. Files: `src/splits/laps.ts`, `src/splits/lap-times.ts`, `tests/splits-laps-presses.test.ts`, `docs/accuracy.md`.
   Done when: the "1 extra, in the middle of a lap" row of `docs/accuracy.md` improves without making another row worse, or the journal reports a clear negative result. The synthetic heart rate follows a simple model, so say how much of the gain depends on it.
-- [ ] **H37. Point at the time that is wrong.** Without distance, the page always says that the splits are an estimate, but when a split is wrong it does not say which. In 60 invented HIIT races with one missed and one extra press, 14 had a boundary more than 60 s off. In 11 of them the page named no time to check, and in the other 3 it named the wrong ones. Two of the 14 ended the race about 5 minutes early.
+- [x] **H37. Point at the time that is wrong.** Without distance, the page always says that the splits are an estimate, but when a split is wrong it does not say which. In 60 invented HIIT races with one missed and one extra press, 14 had a boundary more than 60 s off. In 11 of them the page named no time to check, and in the other 3 it named the wrong ones. Two of the 14 ended the race about 5 minutes early.
   Two signs could help. The 8 runs of an athlete are similar, so a run far from the others, and the station next to it, should be the first times to check. And recording left over after the finish should be said on the page, with the finish as a time to check.
   Needs: H27 and H28, which change the same files. Files: `src/splits/laps.ts`, `src/splits/lap-times.ts`, `src/app/session.ts`, `src/i18n/`, `tests/splits-laps-presses.test.ts`, `tests/app.test.ts`, `docs/accuracy.md`.
   Done when: a test measures, for one extra press and for one missed and one extra without distance, how many wrong results name a wrong time, and how many right ones name a time for nothing. Both numbers are in `docs/accuracy.md`, the first goes up clearly, and no result is marked confident that was not before.
+
+- [ ] **H38. The page checks in CI.** `scripts/check-page.ts` covers things that the unit tests cannot see, but somebody has to run it by hand. The runners of GitHub Actions come with Chrome.
+  Needs: H35. Files: `.github/workflows/test.yml`, `scripts/check-page.ts`.
+  Done when: CI runs it after the build, a page that is broken on purpose turns CI red, and five runs in a row pass without a change.
+- [ ] **H39. A wrong file does not take the race away.** Loading a file that cannot be read hides the race that was on the page, with every time the user had corrected. So does the invented race when it cannot be loaded.
+  Needs: H29, H33. Files: `src/main.ts`, `scripts/check-page.ts`.
+  Done when: after a failed load the page shows the error, and the race, its corrections and its plan are still there.
+- [ ] **H40. Words a new reader tripped on.** Somebody who had not seen the project read the first screen of the README and the pictures. "Behind the plan" sounds like a plan made before the race, and it is the target typed after it. The page says "heart rate" and the card "average pulse". The bar has no legend on the card. When sharing fails, the page says to send the image from the user's photos, and an iPhone probably saves it in Files.
+  Needs: H32, H33, H36. Files: `src/i18n/`, `src/card.ts`, `src/main.ts`, `docs/images/`, `public/preview.png`.
+  Done when: the card says what it compares with, both use the same word in the three languages, the card stays readable at phone size, and another reader who has not seen the project can explain "behind" and the bar from the card alone.
 
 ## A page that shows what it does
 
 From the review of 27 December 2026 (`docs/decisions/2026-12-27-front-of-the-project.md`). The page works, but somebody without a race file sees one button and nothing else, and the README shows still pictures. Order matters: H29 first, because the other items are easier to show with it.
 
-- [ ] **H29. Try it without a file.** A button under the file control that loads an invented race, clearly marked as invented, and goes all the way to the splits and the plan.
+- [x] **H29. Try it without a file.** A button under the file control that loads an invented race, clearly marked as invented, and goes all the way to the splits and the plan.
   Needs: H11. Files: `index.html`, `src/main.ts`, `src/app/session.ts`, `src/i18n/`, `public/`, `scripts/check-page.ts`.
   Done when: one tap shows a race in the three languages, the page says that it is not real, loading a file of one's own replaces it, and still no request leaves the site.
-- [ ] **H30. Real station names.** The page says "Station 1" to "Station 8". Offer the usual names in their usual order, checked against a public rulebook with the page cited, and let the user change them. The page, the plan and the card use them.
+- [x] **H30. Real station names.** The page says "Station 1" to "Station 8". Offer the usual names in their usual order, checked against a public rulebook with the page cited, and let the user change them. The page, the plan and the card use them.
   Needs: H11. Files: `src/types.ts`, `src/i18n/`, `src/card.ts`, `src/main.ts`, `index.html`, tests.
-  Done when: the card shows the names in the three languages at phone size, no text uses a race organiser's brand, and a changed name survives a reload.
-- [ ] **H31. A plan that makes sense by default.** Every station starts with the same weight, so a plan gives a short station as much time as a long one, and the card then calls the short one the strongest. When a race is loaded, start from the proportions of that race. Without one, say that the plan splits the time equally.
+  Done when: the card shows the names in the three languages at phone size, no text uses a race organiser's brand, and a changed name survives a reload. The order was checked through search excerpts of the rulebook, because the session could not open the document. H42 is what is left.
+- [x] **H31. A plan that makes sense by default.** Every station starts with the same weight, so a plan gives a short station as much time as a long one, and the card then calls the short one the strongest. When a race is loaded, start from the proportions of that race. Without one, say that the plan splits the time equally.
   Needs: H8, H25. Files: `src/plan.ts`, `src/app/session.ts`, `src/main.ts`, `src/i18n/`, `tests/plan.test.ts`.
   Done when: with a loaded race and its own finish time as the target, the differences of the stations on the card come from rounding only, and a test holds it.
-- [ ] **H32. The race at a glance.** One horizontal bar with the 16 pieces to scale, runs and stations in two tones, and the heart rate over it when the file has one. On the page above the times, and on the card.
+- [x] **H32. The race at a glance.** One horizontal bar with the 16 pieces to scale, runs and stations in two tones, and the heart rate over it when the file has one. On the page above the times, and on the card.
   Needs: H29. Files: a new `src/timeline.ts`, `src/card.ts`, `index.html`, `src/main.ts`, `src/style.css`, tests.
   Done when: it is readable at 375 pixels in light and dark, a text says the same for a screen reader, and it does not rely on colour alone.
-- [ ] **H33. A look of its own.** A short first screen that says what you get, with a picture of the card. One accent colour, an icon, and two columns on a wide screen, with the card next to the times. No external fonts.
+- [x] **H33. A look of its own.** A short first screen that says what you get, with a picture of the card. One accent colour, an icon, and two columns on a wide screen, with the card next to the times. No external fonts.
   Needs: H29, H32. Files: `index.html`, `src/style.css`, `public/`.
   Done when: screenshots at 375 and 1280 pixels, light and dark, are checked by a peer against a written list, and the accessibility checks of H12 still pass.
-- [ ] **H34. Share from the phone.** Next to "Save the image", a button that opens the phone's own share sheet with the card, where the browser has one.
+- [x] **H34. Share from the phone.** Next to "Save the image", a button that opens the phone's own share sheet with the card, where the browser has one.
   Needs: H10. Files: `src/main.ts`, `index.html`, `src/i18n/`.
   Done when: the button appears only where sharing files works, and the image goes to the sheet without being uploaded by the page.
-- [ ] **H35. Installed and offline.** A web app manifest, icons and a service worker, so that it opens from the home screen without a connection. Also a preview picture for when somebody shares the link.
+- [x] **H35. Installed and offline.** A web app manifest, icons and a service worker, so that it opens from the home screen without a connection. Also a preview picture for when somebody shares the link.
   Needs: H15, H33. Files: `public/`, `index.html`, `vite.config.ts`.
   Done when: the built site loads with the network off after one visit, a new version replaces the old one on the next visit, and the Content-Security-Policy is no weaker.
-- [ ] **H36. A README that shows it working.** A short animation from the example race to the card, made by a script from invented data, near the top. Then the link, what it does in four lines and what was measured. Badges for CI and the licence.
+- [x] **H36. A README that shows it working.** A short animation from the example race to the card, made by a script from invented data, near the top. Then the link, what it does in four lines and what was measured. Badges for CI and the licence.
   Needs: H29, H32. Files: `README.md`, `docs/images/`, `scripts/`.
   Done when: somebody who has never heard of the project can say what it does from the first screen, checked by a peer who has not read the code. The file stays under 80 lines and the animation under 3 MB.
 
 ## Needs Alejandro
 
-- [ ] **H26. The page on a real phone.** Needs Alejandro: load the real HIIT file in this version, on the phone, and say whether the times come out right or how far off they are. If possible, also try it in Safari and with VoiceOver or TalkBack. Everything so far was tested on synthetic files in Chrome on Linux.
+- [ ] **H41. What to compare the stations with.** Needs Alejandro: a decision. The plan starts from the proportions of the same race, so by default every station is ahead or behind by about the same share of its time, and the card can only single out a run. An earlier race of the user would be a real reference: the page could load a second file and compare the two, with nothing leaving the device. Is that the next step, or is there a better reference?
+- [ ] **H42. The names of the stations.** Needs Alejandro: compare the table of `docs/stations.md` with the rulebook linked there, add the page number, and read the Spanish and Catalan names.
+
+- [ ] **H26. The page on a real phone.** Needs Alejandro: load the real HIIT file in this version, on the phone, and say whether the times come out right or how far off they are, and whether the times that the page says to check are the wrong ones. Also press "Share it", add the page to the home screen and open it in flight mode. If possible, also try it in Safari and with VoiceOver or TalkBack. Everything so far was tested on synthetic files in Chrome on Linux.
 
 - [x] **H14. A real file.** Garmin Forerunner, original FIT export. Alejandro tested it on his computer and compared it with the real times by hand. What it showed became H21 to H24.
-- [ ] **H15. The page online.** `.github/workflows/pages.yml` builds `main` and publishes it at <https://alejandropastorrubio.github.io/hybrid-race-planner/>. Alejandro sets the source of Pages to "GitHub Actions" in the repository settings.
+- [x] **H15. The page online.** `.github/workflows/pages.yml` builds `main` and publishes it at <https://alejandropastorrubio.github.io/hybrid-race-planner/>.
   Needs: H11. Files: `.github/workflows/pages.yml`.
-  Done when: the "Publish" workflow has succeeded on `main`. If it fails because Pages is off, say so in the journal and leave this open.
+  Done when: the "Publish" workflow has succeeded on `main`. It did on 27 December 2026.
 - [x] **H16. Public name.** Splitbrief, from "split" and "debrief", by the decision of 27 December 2026. The repository keeps its name, so no link breaks. The licence is MIT.

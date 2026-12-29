@@ -8,7 +8,8 @@ import { parseGpx } from "../parsers/gpx";
 import { parseTcx } from "../parsers/tcx";
 import { splitsFromLaps, type LapSplits } from "../splits/laps";
 import { splitsFromPace, type PaceSplits } from "../splits/pace";
-import { PlanError, makePlan } from "../plan";
+import { DEFAULT_ASSUMPTIONS, PlanError, assumptionsFromTimes, makePlan } from "../plan";
+import type { HeartRateSample } from "../timeline";
 import { SEGMENTS_PER_KIND, raceOrder, type Activity, type Lap, type Plan, type Segment, type SegmentKind } from "../types";
 
 export type FileFormat = "fit" | "tcx" | "gpx";
@@ -95,6 +96,16 @@ function lapDoubts(laps: LapSplits): Pick<FoundSplits, "reasons" | "check"> {
     } else if (warning.code === "impossible-time") {
       reasons.add("reasonImpossibleTime");
       check.push(position(warning.segment));
+    } else if (warning.code === "odd-run") {
+      reasons.add("reasonOddRun");
+      // The time that is wrong came from a station next to the run, or went to it.
+      check.push(position(warning.segment) - 1, position(warning.segment), position(warning.segment) + 1);
+    } else if (warning.code === "long-station") {
+      reasons.add("reasonLongStation");
+      check.push(position(warning.segment));
+    } else if (warning.code === "doubtful-end") {
+      reasons.add("reasonDoubtfulEnd");
+      check.push(raceOrder().length - 1);
     }
   }
   return { reasons: [...reasons], check: positions(check) };
@@ -125,6 +136,8 @@ export interface RaceReading {
   marks: Lap[];
   /** What to do next time, when a better file was possible. */
   tip: MessageKey | null;
+  /** The heart rate of the whole file. Empty without one, or when no race was found: then nobody knows where it starts. */
+  heartRate: HeartRateSample[];
 }
 
 /**
@@ -134,8 +147,13 @@ export interface RaceReading {
 export function readRace(activity: Activity, format: FileFormat): RaceReading {
   const found = findSplits(activity);
   const base = found
-    ? { start: found.segments[0]?.start ?? 0, seconds: durations(found.segments), method: found.method }
-    : { start: 0, seconds: raceOrder().map(() => null), method: "hand" as const };
+    ? {
+        start: found.segments[0]?.start ?? 0,
+        seconds: durations(found.segments),
+        method: found.method,
+        heartRate: activity.points.flatMap(({ time, heartRate }) => (heartRate === undefined ? [] : [{ time, bpm: heartRate }])),
+      }
+    : { start: 0, seconds: raceOrder().map(() => null), method: "hand" as const, heartRate: [] };
   if (found?.confident) {
     return { ...base, confident: true, reasons: [], check: [], marks: [], tip: null };
   }
@@ -222,6 +240,30 @@ export interface PlanInputs {
   runSharePercent: number;
   runFadePercent: number;
   stationWeights: number[];
+}
+
+/** The settings that say how the plan shares out the target time. */
+export type PlanSettings = Omit<PlanInputs, "target">;
+
+/** Everything equal: what the plan uses until it knows the 16 times of a race. */
+export const EQUAL_SETTINGS: Readonly<PlanSettings> = Object.freeze({
+  runSharePercent: DEFAULT_ASSUMPTIONS.runShare * 100,
+  runFadePercent: DEFAULT_ASSUMPTIONS.runFade * 100,
+  stationWeights: DEFAULT_ASSUMPTIONS.stationWeights,
+});
+
+/**
+ * The settings that keep the proportions of a race, from its 16 times in race
+ * order. Null while a time is missing or cannot be used. They are exact: the
+ * page shows them rounded, but a plan made from the rounded ones would move
+ * each station by a second or two.
+ */
+export function settingsFromTimes(seconds: ReadonlyArray<number | null>): PlanSettings | null {
+  if (seconds.length !== raceOrder().length || invalidDurations(seconds).length > 0) return null;
+  const { runShare, runFade, stationWeights } = assumptionsFromTimes(seconds as number[]);
+  // The limits of planFromInputs. Only times that no race has go past them.
+  const runSharePercent = Math.min(99, Math.max(1, runShare * 100));
+  return { runSharePercent, runFadePercent: runFade * 100, stationWeights };
 }
 
 /** The longest target finish time accepted: 4 hours. */

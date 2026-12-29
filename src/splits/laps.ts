@@ -11,6 +11,9 @@
 //   found together, because every combination is tried.
 // - The time of each lap always counts: the 8 runs of one athlete last about
 //   the same, and no run takes under two minutes. lap-times.ts explains it.
+// - The heart rate counts too when the file has one. It falls after the finish,
+//   so it says whether the last laps belong to the race. heart-rate.ts explains
+//   it.
 // - Distance counts too when the watch measured it. Runs cover about 1 km;
 //   stations cover a few tens of metres. The typical run distance is taken
 //   from the athlete's own laps (the median of the 8 longest), so a watch that
@@ -24,11 +27,20 @@
 // - If an estimated boundary leaves a run that is much too short or too long,
 //   that line-up gets more expensive and the search is repeated.
 //
-// It returns null when the laps cannot describe a race (fewer than 6 laps).
+// - A result that is not sure says which times look wrong: a run much shorter or
+//   longer than the others, a station as long as a run and a station together,
+//   and a finish with a recording that goes on after it.
+// - Every segment lasts a second or more. A lap too short for the segments it
+//   would cover is not used for them, and estimated boundaries are kept apart.
+//
+// It returns null when the laps cannot describe a race: fewer than 6 laps, or
+// too many of them too short.
 
 import { SEGMENTS_PER_KIND, raceOrder, type Activity, type Lap, type Point, type Segment, type SegmentKind } from "../types";
+import { heartRateCosts } from "./heart-rate";
 import {
   IMPOSSIBLE_RUN_SECONDS,
+  SHORTEST_SEGMENT_SECONDS,
   expectedRunSeconds,
   splitByTime,
   timeCosts,
@@ -44,9 +56,16 @@ export type BoundarySource = "lap" | "estimated";
 export type LapWarning =
   | { code: "laps-before-race"; laps: number }
   | { code: "laps-after-race"; laps: number }
+  /** One for each missed press: the end of this segment was not pressed. */
   | { code: "missed-lap-press"; segment: { kind: SegmentKind; index: number } }
   | { code: "extra-lap-press"; segment: { kind: SegmentKind; index: number } }
   | { code: "impossible-time"; segment: { kind: SegmentKind; index: number } }
+  /** This run is much shorter or much longer than the others: a boundary next to it may be wrong. */
+  | { code: "odd-run"; segment: { kind: SegmentKind; index: number } }
+  /** This station takes as long as a run and a usual station together: it may hold both. */
+  | { code: "long-station"; segment: { kind: SegmentKind; index: number } }
+  /** The recording goes on after the finish, and nothing says that the race was over. */
+  | { code: "doubtful-end" }
   | { code: "no-distance" };
 
 export interface LapSplits {
@@ -74,7 +93,9 @@ const TOLERANCE_SHARE = 0.6;
 /** The result is not confident when the distance of any group is off by more than this share of the most. */
 const CONFIDENT_MISFIT = 0.3;
 /** Nor when a run takes this many times what the others suggest: it may hold part of a station. */
-const SLOW_RUN_RATIO = 1.2;
+const ODD_RUN_RATIO = 1.2;
+/** A shorter lap after the finish does not put the finish in doubt. */
+const MIN_LEFT_OVER_SECONDS = 60;
 const DEFAULT_RUN_METRES = 1000;
 const MAX_GROUP = 3;
 /** Races settle in two or three searches. The limit keeps a file with many laps that is not a race from taking seconds. */
@@ -103,7 +124,10 @@ interface LineUp {
 }
 
 export function splitsFromLaps(activity: Activity): LapSplits | null {
-  const laps = activity.laps.filter((lap) => lap.end > lap.start);
+  // Laps cannot overlap. In a damaged file that says so, each one ends where the next starts.
+  const laps = activity.laps
+    .map(({ start, end }, i, all) => ({ start, end: Math.min(end, all[i + 1]?.start ?? end) }))
+    .filter((lap) => lap.end > lap.start);
   const order = raceOrder();
   if (laps.length < 6) return null;
 
@@ -112,12 +136,17 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
   const lapMetres = laps.map((lap) => distanceAt(points, lap.end) - distanceAt(points, lap.start));
   const runMetres = typicalRunMetres(lapMetres);
   const misfit = distanceMisfit(lapMetres, runMetres);
+  const heart = heartRateCosts(laps, activity.points);
   // What each group costs besides its time.
   const extraCosts = new Map<number, number>();
   const extraCost: LineUpCosts["group"] = (k, q, s, m) => {
     const id = groupId(k, q, s, m);
     let cost = extraCosts.get(id);
-    if (cost === undefined) extraCosts.set(id, (cost = hasDistance ? DISTANCE_WEIGHT * misfit(k, q, s, m) : 0));
+    if (cost === undefined) {
+      cost = hasDistance ? DISTANCE_WEIGHT * misfit(k, q, s, m) : 0;
+      for (let i = k; i < k + q; i++) cost += heart.inside(i);
+      extraCosts.set(id, cost);
+    }
     return cost;
   };
 
@@ -125,9 +154,10 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
   const place = (group: Group, typicalRun: number): number[] => {
     const start = laps[group.firstLap]!.start;
     const end = laps[group.firstLap + group.laps - 1]!.end;
-    return hasDistance
+    const times = hasDistance
       ? splitInside(start, end, group.segments, points)
       : splitByTime(start, end, order.slice(group.firstSegment, group.firstSegment + group.segments), typicalRun);
+    return keepApart(start, end, times);
   };
 
   // A group with a missed press is only a guess until its boundaries are
@@ -136,7 +166,7 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
   const checked = new Set<number>();
   let lineUp: LineUp | null = null;
   for (let search = 1; search <= MAX_SEARCHES; search++) {
-    lineUp = bestLineUp(laps, extraCost);
+    lineUp = bestLineUp(laps, { group: extraCost, skipped: heart.outside });
     if (!lineUp) return null;
     let settled = true;
     for (const g of lineUp.groups) {
@@ -171,7 +201,10 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
     const segment = order[group.firstSegment]!;
     if (group.laps > 1) warnings.push({ code: "extra-lap-press", segment });
     if (group.segments > 1) {
-      warnings.push({ code: "missed-lap-press", segment });
+      // One lap over three segments holds two missed presses, each with its own warning.
+      for (let i = 0; i < group.segments - 1; i++) {
+        warnings.push({ code: "missed-lap-press", segment: order[group.firstSegment + i]! });
+      }
       for (const time of place(group, typicalRun)) boundaries.push({ time, source: "estimated" });
     }
     boundaries.push({ time: laps[group.firstLap + group.laps - 1]!.end, source: "lap" });
@@ -183,24 +216,36 @@ export function splitsFromLaps(activity: Activity): LapSplits | null {
     start: boundaries[i]!.time,
     end: boundaries[i + 1]!.time,
   }));
+  const doubts: LapWarning[] = [];
   let slowRun = false;
-  for (const segment of segments) {
-    if (segment.kind !== "run") continue;
-    const seconds = segment.end - segment.start;
-    if (seconds < IMPOSSIBLE_RUN_SECONDS) {
-      warnings.push({ code: "impossible-time", segment: { kind: segment.kind, index: segment.index } });
-    }
-    slowRun ||= seconds > SLOW_RUN_RATIO * expectedRunSeconds(typicalRun, segment.index);
+  for (const { kind, index, start, end } of segments) {
+    if (kind !== "run") continue;
+    if (end - start < IMPOSSIBLE_RUN_SECONDS) warnings.push({ code: "impossible-time", segment: { kind, index } });
+    const ratio = (end - start) / expectedRunSeconds(typicalRun, index);
+    slowRun ||= ratio > ODD_RUN_RATIO;
+    if (ratio > ODD_RUN_RATIO || ratio < 1 / ODD_RUN_RATIO) doubts.push({ code: "odd-run", segment: { kind, index } });
   }
-  // A short lap right after the race may be the end of the last station, pressed by mistake.
-  const nextLap = laps[end];
-  const doubtfulEnd = nextLap !== undefined && lapMetres[end]! < STATION_SHARE * runMetres;
+  const stations = segments.filter((s) => s.kind === "station").map((s) => s.end - s.start);
+  const usualStation = [...stations].sort((a, b) => a - b)[SEGMENTS_PER_KIND >> 1]!;
+  stations.forEach((seconds, i) => {
+    const index = i + 1;
+    if (seconds > usualStation + expectedRunSeconds(typicalRun, index)) doubts.push({ code: "long-station", segment: { kind: "station", index } });
+  });
+  // A lap right after the race may be the end of the last station, pressed by
+  // mistake. Not when it covers the distance of a run.
+  const noRun = (k: number) => !(lapMetres[k]! >= STATION_SHARE * runMetres);
+  const doubtfulEnd = end < laps.length && noRun(end);
+  // Stopping the watch a few seconds after the finish is normal and moves the
+  // finish by no more than that, so the first long lap decides.
+  const after = laps.findIndex((lap, k) => k >= end && lap.end - lap.start >= MIN_LEFT_OVER_SECONDS);
+  if (after >= 0 && noRun(after) && !heart.resting(after)) doubts.push({ code: "doubtful-end" });
   const confident =
     hasDistance &&
     !doubtfulEnd &&
     !slowRun &&
     warnings.every((w) => w.code === "laps-before-race" || w.code === "laps-after-race") &&
     worstMisfit <= CONFIDENT_MISFIT;
+  if (!confident) warnings.push(...doubts);
   return { segments, boundaries, warnings, confident };
 }
 
@@ -215,12 +260,15 @@ function usableDistance(points: Point[]): Array<Point & { distance: number }> {
   return known.at(-1)!.distance - known[0]!.distance < MIN_TOTAL_METRES ? [] : known;
 }
 
-/** The cheapest line-up over every typical run time, with `extra` added to the cost of each group. */
-function bestLineUp(laps: Lap[], extra: LineUpCosts["group"]): LineUp | null {
+/** The cheapest line-up over every typical run time, with `extra` added to the costs from the times. */
+function bestLineUp(laps: Lap[], extra: LineUpCosts): LineUp | null {
   let best: LineUp | null = null;
   for (const time of timeCosts(laps)) {
-    const group: LineUpCosts["group"] = (k, q, s, m) => time.group(k, q, s, m) + extra(k, q, s, m);
-    const found = cheapestLineUp(laps.length, { ...time, group }, best?.cost);
+    const costs: LineUpCosts = {
+      group: (k, q, s, m) => time.group(k, q, s, m) + extra.group(k, q, s, m),
+      skipped: (k) => time.skipped(k) + extra.skipped(k),
+    };
+    const found = cheapestLineUp(laps.length, costs, best?.cost);
     if (found) best = { ...found, typicalRun: time.typicalRun };
   }
   if (!best) return null;
@@ -373,6 +421,20 @@ export function splitInside(
     const crossing =
       before.slope !== after.slope ? (after.intercept - before.intercept) / (before.slope - after.slope) : series[c]!.time;
     return Math.min(high, Math.max(low, crossing));
+  });
+}
+
+/**
+ * Moves boundaries inside [start, end] as little as needed to leave a second
+ * or more for every piece. Two neighbouring boundaries can come out at the same
+ * time or in the wrong order when the best lines cut the time into tiny pieces.
+ */
+function keepApart(start: number, end: number, times: readonly number[]): number[] {
+  let previous = start;
+  return times.map((time, i) => {
+    const latest = end - (times.length - i) * SHORTEST_SEGMENT_SECONDS;
+    previous = Math.min(latest, Math.max(previous + SHORTEST_SEGMENT_SECONDS, time));
+    return previous;
   });
 }
 

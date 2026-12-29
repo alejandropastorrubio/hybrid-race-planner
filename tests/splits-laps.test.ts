@@ -112,11 +112,67 @@ describe("splitsFromLaps edge cases", () => {
     expect(splitsFromLaps({ points: [], laps: [{ start: 0, end: 3600 }] })).toBeNull();
   });
 
+  it("ends a lap where the next one starts when a damaged file has them overlap", () => {
+    const sim = simulate(SCENARIOS[0]!, scenarioSeed(DEFAULT_SEED, 0));
+    const clean = toActivity(sim);
+    const expected = splitsFromLaps(clean);
+    // Each lap runs 40 s into the next, and one more lap covers the whole race.
+    const overlapping = clean.laps.map((lap, i, all) => ({ start: lap.start, end: i < all.length - 1 ? lap.end + 40 : lap.end }));
+    const whole = { start: 0, end: sim.totalSeconds };
+    for (const laps of [overlapping, [whole, ...clean.laps]]) expect(splitsFromLaps({ ...clean, laps })).toEqual(expected);
+  });
+
   it("ignores laps of zero length", () => {
     const sim = simulate(SCENARIOS[0]!, scenarioSeed(DEFAULT_SEED, 0));
     const activity = toActivity(sim);
     activity.laps.splice(3, 0, { start: activity.laps[3]!.start, end: activity.laps[3]!.start });
     expect(splitsFromLaps(activity)!.confident).toBe(true);
+  });
+
+  it("names both missed presses of a lap that holds three segments", () => {
+    const missedPressAfter = [{ kind: "run", index: 3 }, { kind: "station", index: 3 }] as const;
+    const sim = simulate({ ...SCENARIOS[0]!, missedPressAfter }, scenarioSeed(DEFAULT_SEED, 0));
+    const result = splitsFromLaps(toActivity(sim))!;
+    expect(result.warnings).toEqual(missedPressAfter.map((segment) => ({ code: "missed-lap-press", segment })));
+    expect(max(errors(sim, result).estimated)).toBeLessThan(20);
+  });
+
+  it("leaves a second or more for every segment, for any laps and any distance", { timeout: 60_000 }, () => {
+    const rng = mulberry32(27);
+    for (let file = 0; file < 120; file++) {
+      // 6 to 13 laps, so many of them cover several segments. A third are very short.
+      const laps: Activity["laps"] = [];
+      let end = 0;
+      for (let left = 6 + Math.floor(8 * rng()); left > 0; left--) {
+        laps.push({ start: end, end: (end += 1 + Math.floor((rng() < 0.3 ? 20 : 700) * rng())) });
+      }
+      // Every other file has distance: stretches of random speed, with noise.
+      const step = 1 + Math.floor(8 * rng());
+      const points: Activity["points"] = [];
+      let distance = 0;
+      let speed = 3;
+      for (let time = 0; time <= end; time += step) {
+        if (rng() < 0.03) speed = rng() < 0.5 ? 0.1 : 1 + 4 * rng();
+        distance += speed * step * (0.5 + rng());
+        points.push(file % 2 ? { time, distance } : { time });
+      }
+      const result = splitsFromLaps({ points, laps })!;
+      const shortest = Math.min(...result.segments.map((s) => s.end - s.start));
+      expect(shortest, `file ${file}`).toBeGreaterThan(1 - 1e-9);
+      expect(result.boundaries.at(-1)!.time, `file ${file}`).toBeLessThanOrEqual(end);
+    }
+  });
+
+  it("does not use a lap of a fraction of a second as a segment", () => {
+    const sim = simulate(SCENARIOS[0]!, scenarioSeed(DEFAULT_SEED, 0));
+    const activity = toActivity(sim);
+    const lap = activity.laps[3]!;
+    activity.laps.splice(3, 1, { start: lap.start, end: lap.start + 0.3 }, { start: lap.start + 0.3, end: lap.end });
+    const result = splitsFromLaps(activity)!;
+    expect(max(errors(sim, result).lap)).toBeLessThanOrEqual(SCENARIOS[0]!.maxPressDelay);
+    // Six laps, two of them too short to hold the segments that are missing.
+    const laps = [0, 0.5, 1, 600, 1200, 1800, 2400].map((start, i, all) => ({ start, end: all[i + 1] ?? 0 })).slice(0, -1);
+    expect(splitsFromLaps({ points: [], laps })).toBeNull();
   });
 
   it("interpolates distance between points", () => {
@@ -135,9 +191,9 @@ describe("splitsFromLaps edge cases", () => {
 describe("measured error on simulated files with laps", () => {
   const SEEDS = 50;
   // allowedWrong is the measured count, kept as a guard against regressions.
-  // The known failure: an extra press during the last station looks like a
-  // lap after the race (the station adds no distance). More cases, also
-  // without distance, are in splits-laps-presses.test.ts.
+  // An extra press during the last station looks like a lap after the race (the
+  // station adds no distance), and only the heart rate tells them apart. More
+  // cases, also without distance or heart rate, are in splits-laps-presses.test.ts.
   const variants: Array<{
     name: string;
     allowedWrong: number;
@@ -169,7 +225,7 @@ describe("measured error on simulated files with laps", () => {
     },
     {
       name: "1 extra press",
-      allowedWrong: 14,
+      allowedWrong: 1,
       make: (scenario, seed) => {
         const sim = simulate(scenario, seed);
         return { sim, activity: withExtraPress(toActivity(sim), mulberry32(seed + 3)) };

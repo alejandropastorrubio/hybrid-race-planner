@@ -3,6 +3,7 @@
 
 import "./style.css";
 import {
+  EQUAL_SETTINGS,
   detectFormat,
   invalidDurations,
   parseDuration,
@@ -10,16 +11,34 @@ import {
   readActivity,
   readRace,
   segmentsFromDurations,
+  settingsFromTimes,
   suggestedTarget,
   type PlanField,
+  type PlanSettings,
   type RaceReading,
 } from "./app/session";
-import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
+import { exampleCard } from "./example-card";
+import { cardModel, differenceText, formatDuration, pngOf, renderCard, segmentLabel } from "./card";
 import { LANGUAGES, pickLanguage, t, type Language, type MessageKey, type Params } from "./i18n";
 import { PARSE_ERROR_TEXT } from "./i18n/parse-errors";
-import { ParseError, raceOrder, SEGMENTS_PER_KIND } from "./types";
+import { canShareFile, cardFile, shareFile } from "./share";
+import {
+  MAX_STATION_NAME,
+  NO_OWN_NAMES,
+  readStationNames,
+  stationNames,
+  withStationName,
+  writeStationNames,
+  type OwnStationNames,
+} from "./stations";
+import { timeline, timelineFacts, timelineSvg, type Timeline } from "./timeline";
+import { ParseError, raceOrder, SEGMENTS_PER_KIND, type Plan, type SegmentKind } from "./types";
 
 const LANGUAGE_KEY = "language";
+const STATION_NAMES_KEY = "station-names";
+
+/** The invented race for somebody without a file, written by npm run fixtures. */
+const EXAMPLE_URL = "./example-race.xml";
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -33,7 +52,13 @@ const ui = {
   fileName: element("file-name"),
   fileError: element("file-error"),
   fileStatus: element("file-status"),
+  example: element<HTMLButtonElement>("example"),
+  exampleNote: element("example-note"),
   splits: element("splits"),
+  glance: element("glance"),
+  glancePicture: element("glance-picture"),
+  glancePulse: element("glance-pulse"),
+  glancePulseText: element("glance-pulse-text"),
   splitsMethod: element("splits-method"),
   splitsDoubts: element("splits-doubts"),
   splitsUnsure: element("splits-unsure"),
@@ -46,7 +71,10 @@ const ui = {
   splitList: element<HTMLOListElement>("split-list"),
   finish: element<HTMLOutputElement>("finish"),
   splitsError: element("splits-error"),
+  nameList: element<HTMLOListElement>("name-list"),
+  usualNames: element<HTMLButtonElement>("usual-names"),
   plan: element("plan"),
+  planBasis: element("plan-basis"),
   target: element<HTMLInputElement>("target"),
   runShare: element<HTMLInputElement>("run-share"),
   runFade: element<HTMLInputElement>("run-fade"),
@@ -55,19 +83,39 @@ const ui = {
   targetRows: element("target-rows"),
   planError: element("plan-error"),
   make: element<HTMLButtonElement>("make"),
+  exampleCard: element("example-card"),
   card: element("card"),
   cardTitle: element("card-title"),
   cardImage: element<HTMLImageElement>("card-image"),
   save: element<HTMLAnchorElement>("save"),
+  share: element<HTMLButtonElement>("share"),
+  shareError: element("share-error"),
 };
 
 const state: {
   language: Language;
   reading: RaceReading | null;
+  /** True while the race on the page is the invented one. */
+  invented: boolean;
+  /** The race in the picture: the last one with its 16 times. */
+  glance: Timeline | null;
   /** True once the user changes the target, so it no longer follows the times. */
   targetTouched: boolean;
   cardUrl: string | null;
-} = { language: initialLanguage(), reading: null, targetTouched: false, cardUrl: null };
+  /** The card on the page as a file, for the share sheet. */
+  cardFile: File | null;
+  /** The names of stations that the user changed. */
+  ownNames: OwnStationNames;
+} = {
+  language: initialLanguage(),
+  reading: null,
+  invented: false,
+  glance: null,
+  targetTouched: false,
+  cardUrl: null,
+  cardFile: null,
+  ownNames: readStationNames(recall(STATION_NAMES_KEY)),
+};
 
 const METHOD_TEXT: Record<RaceReading["method"], MessageKey> = {
   laps: "splitsFromLaps",
@@ -76,15 +124,28 @@ const METHOD_TEXT: Record<RaceReading["method"], MessageKey> = {
   hand: "splitsByHand",
 };
 
-function initialLanguage(): Language {
+// What the browser keeps between visits. Storage can be blocked: then nothing
+// is kept, and the page works the same.
+
+function recall(key: string): string | null {
   try {
-    const saved = localStorage.getItem(LANGUAGE_KEY);
-    const known = LANGUAGES.find((language) => language === saved);
-    if (known) return known;
+    return localStorage.getItem(key);
   } catch {
-    // Storage can be blocked; the browser's languages still work.
+    return null;
   }
-  return pickLanguage(navigator.languages ?? [navigator.language]);
+}
+
+function remember(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not kept; the choice still applies now.
+  }
+}
+
+function initialLanguage(): Language {
+  const saved = recall(LANGUAGE_KEY);
+  return LANGUAGES.find((language) => language === saved) ?? pickLanguage(navigator.languages ?? [navigator.language]);
 }
 
 // Texts
@@ -97,21 +158,38 @@ function applyTexts(): void {
   for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
     node.textContent = t(language, node.dataset.i18n as MessageKey);
   }
-  for (const label of document.querySelectorAll<HTMLElement>("[data-segment]")) {
-    const [kind, index] = (label.dataset.segment ?? "").split(":");
-    label.textContent = segmentLabel(language, { kind: kind === "run" ? "run" : "station", index: Number(index) });
+  for (const label of document.querySelectorAll<HTMLElement>("[data-station]")) {
+    label.textContent = t(language, "segmentStation", { n: Number(label.dataset.station) });
   }
-  for (const label of document.querySelectorAll<HTMLElement>("[data-weight]")) {
-    label.textContent = t(language, "assumptionStationWeight", { n: Number(label.dataset.weight) });
-  }
-  if (state.reading) showReading(state.reading);
+  fillNames();
+  applyNames();
+  drawExampleCard();
   const file = ui.file.files?.[0];
   if (file) ui.fileName.textContent = file.name;
   // Errors already shown are written again in the new language.
-  for (const node of [ui.fileError, ui.splitsError, ui.planError]) {
+  for (const node of [ui.fileError, ui.splitsError, ui.planError, ui.shareError]) {
     const key = node.dataset.key as MessageKey | undefined;
     node.textContent = key ? t(language, key, JSON.parse(node.dataset.params ?? "{}") as Params) : "";
   }
+}
+
+/** The name of a segment as the page shows it now. */
+function nameOf(segment: { kind: SegmentKind; index: number }): string {
+  return segmentLabel(state.language, segment, stationNames(state.language, state.ownNames));
+}
+
+/** Writes the names of the segments wherever the page shows them. */
+function applyNames(): void {
+  for (const label of document.querySelectorAll<HTMLElement>("[data-segment]")) {
+    const [kind, index] = (label.dataset.segment ?? "").split(":");
+    label.textContent = nameOf({ kind: kind === "run" ? "run" : "station", index: Number(index) });
+  }
+  for (const label of document.querySelectorAll<HTMLElement>("[data-weight]")) {
+    const station = nameOf({ kind: "station", index: Number(label.dataset.weight) });
+    label.textContent = t(state.language, "assumptionStationWeight", { station });
+  }
+  if (state.reading) showReading(state.reading);
+  updateGlance();
 }
 
 function showError(node: HTMLElement, key: MessageKey | null, params: Params = {}): void {
@@ -140,7 +218,7 @@ function showReading(reading: RaceReading): void {
     }),
   );
   const order = raceOrder();
-  const segments = reading.check.map((i) => segmentLabel(language, order[i]!)).join(", ");
+  const segments = reading.check.map((i) => nameOf(order[i]!)).join(", ");
   ui.checkFirst.hidden = segments === "";
   ui.checkFirst.textContent = segments ? t(language, "checkFirst", { segments }) : "";
   ui.tip.hidden = reading.tip === null;
@@ -194,13 +272,43 @@ function buildWeightRows(): void {
     const input = document.createElement("input");
     input.id = `weight-${n}`;
     input.type = "number";
-    input.min = "0.1";
-    input.step = "0.1";
-    input.value = "1";
+    input.min = "0.01";
+    input.step = "0.01";
     input.setAttribute("aria-describedby", "plan-error");
     items.push(row({ attribute: "data-weight", value: String(n) }, input));
   }
   ui.weightList.replaceChildren(...items);
+}
+
+function buildNameRows(): void {
+  const items: HTMLLIElement[] = [];
+  for (let n = 1; n <= SEGMENTS_PER_KIND; n++) {
+    const input = document.createElement("input");
+    input.id = `name-${n}`;
+    input.className = "name";
+    input.type = "text";
+    input.autocomplete = "off";
+    input.maxLength = MAX_STATION_NAME;
+    input.addEventListener("input", () => setNames(withStationName(state.ownNames, state.language, n, input.value)));
+    // An emptied field gets the usual name back once the user leaves it.
+    input.addEventListener("change", fillNames);
+    items.push(row({ attribute: "data-station", value: String(n) }, input));
+  }
+  ui.nameList.replaceChildren(...items);
+}
+
+function fillNames(): void {
+  const names = stationNames(state.language, state.ownNames);
+  ui.nameList.querySelectorAll("input").forEach((input, i) => {
+    input.value = names[i] ?? "";
+  });
+}
+
+function setNames(names: OwnStationNames): void {
+  state.ownNames = names;
+  remember(STATION_NAMES_KEY, writeStationNames(names));
+  applyNames();
+  cardIsOld();
 }
 
 function splitInputs(): HTMLInputElement[] {
@@ -227,23 +335,93 @@ function updateFinish(): void {
   ui.finish.value = finish === null ? "\u2013" : formatDuration(finish);
   if (finish !== null) showError(ui.splitsError, null);
   if (finish !== null && !state.targetTouched) ui.target.value = formatDuration(suggestedTarget(finish));
+  const settings = settingsFromTimes(seconds);
+  if (settings) followSettings(settings, "planFromRace");
+  updateGlance();
   updatePlan();
+}
+
+/**
+ * Draws the 16 times to scale. While one of them is half typed, the last
+ * picture stays, only paler: without it the page would jump at every key.
+ */
+function updateGlance(): void {
+  const seconds = splitInputs().map((input) => parseDuration(input.value));
+  const typed =
+    invalidDurations(seconds).length === 0 ? timeline(seconds as number[], state.reading?.start, state.reading?.heartRate) : null;
+  ui.glance.classList.toggle("old", typed === null);
+  // The last picture is drawn again too: the language or a name may have changed.
+  const race = typed ?? state.glance;
+  state.glance = race;
+  ui.glance.hidden = race === null;
+  if (!race) return;
+  const { language } = state;
+  const facts = timelineFacts(race);
+  const label = t(language, "glanceAlt", {
+    runs: formatDuration(facts.runSeconds),
+    runShare: Math.round((100 * facts.runSeconds) / race.totalSeconds),
+    stations: formatDuration(facts.stationSeconds),
+    run: nameOf(facts.longestRun),
+    runTime: formatDuration(facts.longestRun.seconds),
+    station: nameOf(facts.longestStation),
+    stationTime: formatDuration(facts.longestStation.seconds),
+  });
+  ui.glancePicture.replaceChildren(timelineSvg(race, label));
+  const pulse = race.heartRate;
+  ui.glancePulse.hidden = !pulse;
+  if (pulse) ui.glancePulseText.textContent = t(language, "glancePulse", { average: pulse.average, highest: pulse.highest });
 }
 
 // The plan
 
+/**
+ * The settings that the user has not typed, with their exact values: the field
+ * shows a rounded one. They follow the times of the race. A setting leaves the
+ * list when the user types it.
+ */
+const following = new Map<HTMLInputElement, number>();
+
+function settingInputs(): HTMLInputElement[] {
+  return [ui.runShare, ui.runFade, ...ui.weightList.querySelectorAll<HTMLInputElement>("input")];
+}
+
+/** Puts every setting back to equal parts, until the times of the race are known. */
+function resetSettings(): void {
+  for (const input of settingInputs()) following.set(input, 0);
+  followSettings(EQUAL_SETTINGS, "planEqual");
+}
+
+/** Writes the settings that the user has not typed, and says where they come from. */
+function followSettings(settings: PlanSettings, basis: "planEqual" | "planFromRace"): void {
+  const values = [settings.runSharePercent, settings.runFadePercent, ...settings.stationWeights];
+  settingInputs().forEach((input, i) => {
+    if (!following.has(input)) return;
+    const value = values[i]!;
+    following.set(input, value);
+    const rounded = Number(value.toFixed(input.step === "0.01" ? 2 : 1));
+    input.value = String(Math.max(rounded, Number(input.min)));
+  });
+  ui.planBasis.dataset.i18n = basis;
+  ui.planBasis.textContent = t(state.language, basis);
+}
+
+function readSetting(input: HTMLInputElement): number {
+  return following.get(input) ?? input.valueAsNumber;
+}
+
 function readPlan(): ReturnType<typeof planFromInputs> {
+  const [runSharePercent, runFadePercent, ...stationWeights] = settingInputs().map(readSetting);
   return planFromInputs({
     target: ui.target.value,
-    runSharePercent: ui.runShare.valueAsNumber,
-    runFadePercent: ui.runFade.valueAsNumber,
-    stationWeights: [...ui.weightList.querySelectorAll<HTMLInputElement>("input")].map((input) => input.valueAsNumber),
+    runSharePercent: runSharePercent!,
+    runFadePercent: runFadePercent!,
+    stationWeights,
   });
 }
 
 /** Shows the 16 targets for the plan as it is typed, and drops a card made from an older plan. */
 function updatePlan(): void {
-  hideCard();
+  cardIsOld();
   showPlanError(null);
   const result = readPlan();
   // Half-typed values are not an error yet: the message comes with the button.
@@ -258,7 +436,15 @@ function updatePlan(): void {
       number.textContent = String(i + 1);
       line.append(number);
       for (const target of targets.slice(2 * i, 2 * i + 2)) {
+        if (target.kind === "station") {
+          const name = document.createElement("td");
+          name.className = "name";
+          name.dataset.segment = `station:${target.index}`;
+          name.textContent = nameOf(target);
+          line.append(name);
+        }
         const cell = document.createElement("td");
+        cell.className = "target";
         cell.textContent = formatDuration(target.seconds);
         line.append(cell);
       }
@@ -289,13 +475,43 @@ function showPlanError(problem: { error: MessageKey; field: PlanField } | null):
 
 // Loading
 
-async function loadFile(file: File): Promise<void> {
+/** Counts the loads, so that a slow one cannot replace a race loaded after it. */
+let loads = 0;
+
+function startLoad(): number {
   showError(ui.fileError, null);
-  ui.fileName.textContent = file.name;
   ui.fileStatus.textContent = "";
   hideCard();
+  return ++loads;
+}
+
+async function loadFile(file: File): Promise<void> {
+  const load = startLoad();
+  ui.fileName.textContent = file.name;
   const buffer = await file.arrayBuffer();
-  const format = detectFormat(file.name, buffer);
+  if (load === loads) showRace(file.name, buffer, false);
+}
+
+/** Loads the invented race, which is a file of this site like any other. */
+async function loadExample(): Promise<void> {
+  const load = startLoad();
+  // Without this, choosing the same file again after the example would do nothing.
+  ui.file.value = "";
+  ui.fileName.textContent = t(state.language, "noFile");
+  let buffer: ArrayBuffer;
+  try {
+    const response = await fetch(EXAMPLE_URL);
+    if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+    buffer = await response.arrayBuffer();
+  } catch {
+    if (load === loads) failLoad("errorExample");
+    return;
+  }
+  if (load === loads) showRace(EXAMPLE_URL, buffer, true);
+}
+
+function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
+  const format = detectFormat(name, buffer);
   if (!format) return failLoad("errorUnknownFormat");
   let reading: RaceReading;
   try {
@@ -307,15 +523,19 @@ async function loadFile(file: File): Promise<void> {
 
   state.reading = reading;
   state.targetTouched = false;
+  state.glance = null;
   buildSplitRows(reading.seconds);
   ui.marks.open = reading.method === "hand";
   ui.target.value = "";
+  resetSettings();
   showError(ui.splitsError, null);
+  state.invented = invented;
+  ui.exampleNote.hidden = !invented;
   ui.splits.hidden = false;
   ui.plan.hidden = false;
   applyTexts();
   updateFinish();
-  const texts: MessageKey[] = [METHOD_TEXT[reading.method]];
+  const texts: MessageKey[] = invented ? ["exampleNote"] : [METHOD_TEXT[reading.method]];
   if (!reading.confident && reading.method !== "hand") texts.push("splitsUnsure");
   ui.fileStatus.textContent = texts.map((key) => t(state.language, key)).join(" ");
 }
@@ -324,18 +544,76 @@ function failLoad(key: MessageKey, params: Params = {}): void {
   showError(ui.fileError, key, params);
   ui.splits.hidden = true;
   ui.plan.hidden = true;
+  hideCard();
+  drawExampleCard();
 }
 
 // The card
 
-function hideCard(): void {
-  ui.card.hidden = true;
-  if (state.cardUrl) URL.revokeObjectURL(state.cardUrl);
-  state.cardUrl = null;
+/** The card of the first screen. It gives way to the race of a file. */
+function drawExampleCard(): void {
+  ui.exampleCard.hidden = !ui.splits.hidden;
+  if (ui.exampleCard.hidden) return;
+  const canvas = renderCard(exampleCard(), state.language);
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", t(state.language, "exampleCaption"));
+  ui.exampleCard.querySelector("canvas")?.remove();
+  ui.exampleCard.prepend(canvas);
 }
 
-/** Makes the card, and goes to it unless it is only drawn again in another language. */
-function makeCard(goToCard: boolean): void {
+/** On a wide screen the card stands next to the times and follows them. */
+const wide = matchMedia("(min-width: 60rem)");
+let redraw: number | undefined;
+
+function hideCard(): void {
+  clearTimeout(redraw);
+  ui.card.hidden = true;
+  ui.card.inert = false;
+  if (state.cardUrl) URL.revokeObjectURL(state.cardUrl);
+  state.cardUrl = null;
+  state.cardFile = null;
+  showError(ui.shareError, null);
+}
+
+/** The page changed, so the card is old. On a phone it goes away; on a wide screen it is drawn again when the typing stops. */
+function cardIsOld(): void {
+  if (!wide.matches) return hideCard();
+  clearTimeout(redraw);
+  redraw = window.setTimeout(refreshCard, 150);
+}
+
+/**
+ * Draws the card again, without a message when it cannot. While a time is half
+ * typed the last card stays, only paler and out of reach, as the bar does.
+ */
+function refreshCard(): void {
+  const { seconds, invalid } = readDurations(false);
+  const result = readPlan();
+  if (invalid.length > 0 || "error" in result) ui.card.inert = true;
+  else showCard(seconds as number[], result.plan);
+}
+
+function showCard(seconds: number[], plan: Plan): void {
+  const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds);
+  const model = cardModel(segments, plan, { heartRate: state.reading?.heartRate, invented: state.invented });
+  const canvas = renderCard(model, state.language, stationNames(state.language, state.ownNames));
+  hideCard();
+  state.cardFile = cardFile(pngOf(canvas), ui.save.download);
+  state.cardUrl = URL.createObjectURL(state.cardFile);
+  ui.cardImage.src = state.cardUrl;
+  ui.save.href = state.cardUrl;
+  ui.share.hidden = !canShareFile(navigator, state.cardFile);
+  ui.card.hidden = false;
+  ui.cardImage.alt = t(state.language, "cardAlt", {
+    finish: formatDuration(model.finishSeconds),
+    difference: differenceText(state.language, model.diffSeconds),
+    strongest: nameOf(model.strongest),
+    weakest: nameOf(model.weakest),
+  });
+}
+
+/** Makes the card and goes to it, or says what to fix first. */
+function makeCard(): void {
   const { seconds, invalid } = readDurations(true);
   if (invalid.length > 0) {
     showError(ui.splitsError, "errorDuration");
@@ -351,42 +629,33 @@ function makeCard(goToCard: boolean): void {
   }
   showPlanError(null);
 
-  const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds as number[]);
-  const model = cardModel(segments, result.plan);
-  const canvas = renderCard(model, state.language);
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    hideCard();
-    state.cardUrl = URL.createObjectURL(blob);
-    ui.cardImage.src = state.cardUrl;
-    ui.save.href = state.cardUrl;
-    ui.card.hidden = false;
-    ui.cardImage.alt = t(state.language, "cardAlt", {
-      finish: formatDuration(model.finishSeconds),
-      difference: differenceText(state.language, model.diffSeconds),
-      strongest: segmentLabel(state.language, model.strongest),
-      weakest: segmentLabel(state.language, model.weakest),
-    });
-    if (!goToCard) return;
-    ui.cardTitle.focus({ preventScroll: true });
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    ui.card.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
-  }, "image/png");
+  showCard(seconds as number[], result.plan);
+  ui.cardTitle.focus({ preventScroll: true });
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  ui.card.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: wide.matches ? "nearest" : "start" });
+}
+
+/** Opens the phone's own share sheet with the card. */
+async function shareCard(): Promise<void> {
+  const file = state.cardFile;
+  if (!file) return;
+  showError(ui.shareError, null);
+  const result = await shareFile(navigator, file);
+  // The card may have changed while the sheet was open.
+  if (result === "failed" && state.cardFile === file) showError(ui.shareError, "errorShare");
 }
 
 // Wiring
 
 ui.language.addEventListener("change", () => {
   state.language = LANGUAGES.find((language) => language === ui.language.value) ?? "en";
-  try {
-    localStorage.setItem(LANGUAGE_KEY, state.language);
-  } catch {
-    // Not saved; the choice still applies now.
-  }
+  remember(LANGUAGE_KEY, state.language);
   // Already announced, and the page shows the same text in the new language.
   ui.fileStatus.textContent = "";
   applyTexts();
-  if (!ui.card.hidden) makeCard(false);
+  if (!ui.card.hidden) refreshCard();
+  // With a time half typed it cannot be drawn in the new language, so it goes until the time is right.
+  if (ui.card.inert) hideCard();
 });
 
 ui.file.addEventListener("change", () => {
@@ -394,12 +663,38 @@ ui.file.addEventListener("change", () => {
   if (file) void loadFile(file);
 });
 
-ui.make.addEventListener("click", () => makeCard(true));
+ui.example.addEventListener("click", () => void loadExample());
+ui.make.addEventListener("click", makeCard);
+wide.addEventListener("change", () => {
+  if (wide.matches && !ui.splits.hidden) refreshCard();
+});
+ui.share.addEventListener("click", () => void shareCard());
 ui.target.addEventListener("input", () => {
   state.targetTouched = true;
+  updatePlan();
 });
-for (const input of [ui.target, ui.runShare, ui.runFade]) input.addEventListener("input", updatePlan);
-ui.weightList.addEventListener("input", updatePlan);
+ui.usualNames.addEventListener("click", () => {
+  setNames(NO_OWN_NAMES);
+  fillNames();
+});
 
+buildNameRows();
 buildWeightRows();
+for (const input of settingInputs()) {
+  input.addEventListener("input", () => {
+    following.delete(input);
+    updatePlan();
+  });
+}
+resetSettings();
 applyTexts();
+
+// From the second visit on, the page opens without a connection. The first
+// visit goes first: the copy is made once everything has loaded.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Some private windows refuse it. The page works the same with a connection.
+    });
+  });
+}

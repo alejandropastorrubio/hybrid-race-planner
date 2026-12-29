@@ -4,13 +4,13 @@
 
 **Load the file from your sports watch and see where you won and lost time in a race of 8 runs and 8 workout stations.**
 
-In a hybrid race you run about 1 km, do a workout such as rowing or pushing a sled, and repeat that 8 times. Your watch gives you one long recording. Splitbrief turns it into the time of each run and each station, shows where you lost time, and plans the pace for the finish time you want next.
+In a hybrid race you run about 1 km, do a workout such as rowing or pushing a sled, and repeat that 8 times. Your watch gives you one long recording. Splitbrief turns it into the time of each run and each station, compares them with the finish time you want, and plans the pace to reach it. It works best if you pressed the lap button at each station, and tries to manage without.
 
-**[Open the page](https://alejandropastorrubio.github.io/hybrid-race-planner/)**: nothing to install, no account. No file at hand? It has an invented race to try.
+**[Open the page](https://alejandropastorrubio.github.io/hybrid-race-planner/)**: nothing to install, no account, and your file stays on your device. No file at hand? It has an invented race to try.
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/times.png"><img src="docs/images/demo.png" alt="Animation: one tap loads an invented race, the page shows its 16 times and a plan, and makes the card" width="270"></picture> <img src="docs/images/card.png" alt="Debrief card: finish time, strongest and weakest segment, and the time of each run and station against the plan" width="380">
 
-*From an invented race to its card.*
+*From an invented race to its card, a picture to save or share. "Behind the plan" means slower than the finish time typed on the page.*
 
 ## What it does
 

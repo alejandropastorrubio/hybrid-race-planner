@@ -2,6 +2,80 @@
 
 Newest first. One entry per run of the daily agent.
 
+## 2026-12-29: an example to try, a new look, the race as a bar, station names and the heart rate
+
+Four workers (worker 1 and three subagents), and a fifth agent at the end that only read the README. Eleven items merged into `claude/daily`, H27 to H37, each checked by a different worker than its author. 493 tests, the build and 15 page checks pass.
+
+Worker 1 merges the work as the open "Daily progress" pull request, once CI passes on its last commit.
+
+No decision file was pending. H15 is ticked: the "Publish" workflow succeeded on `main` on 27 December and the page answers.
+
+### What changed
+
+| Item | Author | Checked by | What |
+| --- | --- | --- | --- |
+| H27 Boundaries in order | worker-2 | worker-1 | No segment under a second. A lap with two missed presses marks its three times. |
+| H28 End of the race from the heart rate | worker-2 | worker-1 | `src/splits/heart-rate.ts`: a lap with a high heart rate is unlikely to be outside the race, and a low one unlikely to be part of it. |
+| H29 Try it without a file | worker-1 | worker-3 | A button loads `public/example-race.xml`, written by `npm run fixtures`. The page and the card say that the race is invented. |
+| H30 Station names | worker-4 | worker-3, worker-1 | The usual names in three languages. The user can change them and the browser remembers. |
+| H31 A fairer default plan | worker-3 | worker-4 | The plan starts from the proportions of the loaded race, and the page says so. |
+| H32 The race at a glance | worker-1 | worker-3, worker-4 | `src/timeline.ts`: 16 pieces to scale with the heart rate over them, on the page and on the card. |
+| H33 A look of its own | worker-3 | worker-4 | A first screen with an example card, an icon, and two columns from 960 px with a card that follows the times. `docs/look.md` is the list to check it against. |
+| H34 Share from the phone | worker-1 | worker-4 | A button that opens the share sheet, only where the browser can share files. |
+| H35 Installed and offline | worker-4 | worker-3 | A service worker, a manifest, icons and a preview picture for links. |
+| H36 README that shows it working | worker-3 | worker-1, worker-4, a new reader | An animation of 1.2 MB, drawn by `scripts/draw-images.ts`. |
+| H37 Point at the wrong time | worker-2 | worker-1 | Three more signs name the times to check: an odd run, a very long station, and a recording that goes on after the finish. |
+| Test time limit | worker-4 | worker-1 | 60 s for each test instead of 5. The accuracy tests failed when the machine was busy. |
+
+### Results
+
+All on invented races. "Wrong" means a boundary more than 60 s off. Three numbers together are for files with no heart rate, with the simple one of the synthetic files, and with a harder one made for the test.
+
+- One extra press, wrong of 300: 19 / 0 / 6 with distance and 21 / 0 / 6 without. One missed and one extra, without distance: 59 / 19 / 37 (`PRESS_FILES=50 npx vitest run tests/splits-laps-presses.test.ts --silent=false`, 4 to 5 minutes).
+- An extra press in the last station: 296 / 3 / 39 wrong of 300 without distance. A press at the finish followed by standing still: none wrong.
+- **The gain depends on an invented heart rate.** Files without one give the same results as before. On races drawn after the method was finished (`PRESS_SEED=772026 PRESS_FILES=25`, 150 per case), one extra press with distance gives 16 / 0 / 3.
+- Wrong results where the page names a wrong time, with one missed and one extra press and no distance: from 11 to 56 of 59 without heart rate, from 8 to 18 of 19 and from 10 to 33 of 37 with the other two. The price: when every press was made and there is no distance, the page names a time for nothing in 101 / 7 / 57 of 300 files. It was none before.
+- No wrong result is marked confident in any of these tests.
+- After typing a time, the card could take up to 6.7 s, because Chrome waits to be idle to run `canvas.toBlob`. `toDataURL` does not wait. A page check now fails if the card takes over 2 s.
+- axe-core 4.14.1 found 0 problems in 90 runs (5 states, 3 widths, 3 languages, light and dark). worker-3 ran it by hand and nobody repeated it.
+
+### The new reader
+
+The agent saw the first screen of the README and its two pictures. It could say what the project does, for whom, which problem it solves and how to try it. It was not a perfect stranger: it knew the folder name and the race format. What it found unclear led to three changes in the README and to H40 and H41.
+
+### Dependencies
+
+None added.
+
+### Facts and failures worth keeping
+
+- Checks found real faults in five pieces: a long station name that widened the page (H30), a false error after two taps on "Share" (H34), texts left in the old language (H32), a README sentence that left out the files without heart rate (H28), and the one below (H35).
+- A server cache can give the old page next to new scripts for some minutes after a publication. The first service worker kept that mixture and then failed offline. Now an update counts only if every file matches its SHA-256.
+- All the GitHub Pages projects of one account share one origin, so browsers treat them as the same site. The service worker deletes only caches that start with `splitbrief-`, but the `localStorage` keys `language` and `station-names` can be seen by the others.
+- A high heart rate says little in the first minute after a press, because nobody has recovered yet. Treating it as proof that the race went on gave wrong results after the finish.
+- `scripts/check-page.ts` runs four cases at a time, each in a browser profile of its own. The Chrome client is in `scripts/browser.ts`. With Playwright's browser: `--chrome /opt/pw-browsers/chromium`.
+- After a change to the card, run `scripts/draw-images.ts` and then `scripts/make-icons.ts`: the preview of the link uses the picture of the card.
+- Almost every page item needs `index.html`, `src/main.ts` and `src/i18n/`. It worked to build the logic in a new file first and to claim the shared files only for the wiring.
+- The rulebook and papers on heart rate recovery could not be opened from the session, neither with the shell nor with the web tool. Web search works.
+- Two commit messages, e8de794 and 462e18a, start with "Draft". Their work is finished in f894778.
+
+### Not verified
+
+- Any real recording. The heart rate models, the 20% limit for an odd run and the other numbers at the top of `src/splits/heart-rate.ts` are assumptions.
+- A real phone, Safari, Firefox and a real screen reader. The share sheet, the installed page and the offline copy were only tried in Chrome on Linux, with a stand-in for the share sheet and a local server.
+- The rulebook itself. The order and the distances of the stations come from search excerpts.
+- The new Spanish and Catalan texts, by a native speaker.
+
+### Next
+
+H38 (page checks in CI), H39 (a wrong file must not take the race away) and H40 (words) are ready. They are small. The next big step depends on H41.
+
+### Questions for Alejandro
+
+- Needs Alejandro: H41. By default the stations are compared with their own share of the same race, so the card can only single out a run. Should the page compare with an earlier race of the user, from a second file?
+- Needs Alejandro: H26. Load your HIIT file on your phone. It is the only way to know whether the heart rate falls after the finish as assumed.
+- Needs Alejandro: H42. Compare `docs/stations.md` with the rulebook, and read the Spanish and Catalan names.
+
 ## 2026-12-25: races from the HIIT mode, times by hand, a plan on the page and an accessibility pass
 
 Four workers (worker 1 and three subagents). Eleven items, one of them new, merged into `claude/daily`, each checked by a different worker than its author. 367 tests pass and the build passes.

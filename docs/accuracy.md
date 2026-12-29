@@ -85,7 +85,7 @@ When the result is not sure, the page names the times to check first. These are 
 - A station takes as long as a run and a station together. The page names it.
 - The recording goes on for a minute or more after the finish. The page says so and names the last station. It does not when the athlete went on running, or when the heart rate fell after the finish.
 
-"Wrong" files have a boundary more than 60 s off. "Pointed at" counts those where at least one of the times named is next to such a boundary. The last two columns are the price: files where everything is right and the page names a time. Each case has 300 files. "Before" is the method without these three signs.
+"Wrong" files have a boundary more than 60 s off. "Pointed at" counts those where at least one of the times named is next to such a boundary. The last two columns are the price: files where everything is right and the page names a time. Each case has 300 files. "Before" is the method without these three signs. With distance there are fewer wrong files here than in the tables above (14 instead of 19 without a heart rate), because the page uses the pace when the laps are not sure and the pace is.
 
 | Case | Heart rate | Wrong | Pointed at: before / now | Right | A time named: before / now |
 | --- | --- | --- | --- | --- | --- |
@@ -108,4 +108,4 @@ No wrong file is marked confident here, and the signs never make a result confid
 
 ## Test data
 
-There is no external data. Every test file is synthetic and written by `npm run fixtures` (`scripts/make-race-files.ts` and `scripts/make-hiit-file.ts`); the same seed gives the same bytes. The race that the page offers to somebody without a file, `public/example-race.xml`, is the `race-fast` file without coordinates. Station movement distances in `make-race-files.ts` and the short rests in `make-hiit-file.ts` are assumptions, not taken from a rulebook.
+There is no external data. Every test file is synthetic and written by `npm run fixtures` (`scripts/make-race-files.ts` and `scripts/make-hiit-file.ts`); the same seed gives the same bytes. The race that the page offers to somebody without a file, `public/example-race.xml`, is the `race-fast` file without coordinates. The station distances in `make-race-files.ts` agree with [the table of the stations](stations.md), but a real watch may record others, because it guesses movement indoors. The short rests in `make-hiit-file.ts` are assumptions.

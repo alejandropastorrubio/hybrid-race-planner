@@ -11,6 +11,8 @@
 
 import { t, type Language } from "./i18n";
 import { roundKeepingSum } from "./plan";
+import { stationNames } from "./stations";
+import { drawTimeline, timeline, type HeartRateSample, type Timeline, type TimelineCanvas } from "./timeline";
 import { raceOrder, type Plan, type Segment, type SegmentKind } from "./types";
 
 export const CARD_WIDTH = 1080;
@@ -37,6 +39,10 @@ export interface CardModel {
   strongest: CardRow;
   /** The segment furthest behind its target, relative to the target. */
   weakest: CardRow;
+  /** The race as one bar. Null when every time is zero. */
+  timeline: Timeline | null;
+  /** True for the invented race of the page, so that nobody takes its card for a real one. */
+  invented: boolean;
 }
 
 /** Thrown when the segments or the plan cannot make a card. The message is shown to the user. */
@@ -52,7 +58,11 @@ export class CardError extends Error {
  * The finish time is the sum of the segment durations, so the rows always add
  * up to it; each duration is rounded to whole seconds without changing the sum.
  */
-export function cardModel(segments: readonly Segment[], plan: Plan): CardModel {
+export function cardModel(
+  segments: readonly Segment[],
+  plan: Plan,
+  { heartRate = [], invented = false }: { heartRate?: readonly HeartRateSample[]; invented?: boolean } = {},
+): CardModel {
   const order = raceOrder();
   if (segments.length !== order.length) {
     throw new CardError(`A card needs ${order.length} segments, not ${segments.length}.`);
@@ -98,6 +108,8 @@ export function cardModel(segments: readonly Segment[], plan: Plan): CardModel {
     diffSeconds: finishSeconds - plannedSeconds,
     strongest,
     weakest,
+    timeline: timeline(actual, segments[0]!.start, heartRate),
+    invented,
   };
 }
 
@@ -117,8 +129,14 @@ export function formatDiff(seconds: number): string {
   return (rounded > 0 ? "+" : "\u2212") + formatDuration(rounded);
 }
 
-export function segmentLabel(language: Language, row: Pick<CardRow, "kind" | "index">): string {
-  return t(language, row.kind === "run" ? "segmentRun" : "segmentStation", { n: row.index });
+/** "Run 3", or the name of the station. `stations` holds the 8 names in race order. */
+export function segmentLabel(
+  language: Language,
+  row: Pick<CardRow, "kind" | "index">,
+  stations: readonly string[] = stationNames(language),
+): string {
+  if (row.kind === "run") return t(language, "segmentRun", { n: row.index });
+  return stations[row.index - 1] ?? t(language, "segmentStation", { n: row.index });
 }
 
 /** "0:54 behind the plan", in words. */
@@ -130,13 +148,7 @@ export function differenceText(language: Language, diffSeconds: number): string 
 }
 
 /** The few canvas calls the card uses. A CanvasRenderingContext2D has them all. */
-export interface CardCanvas {
-  fillStyle: string | CanvasGradient | CanvasPattern;
-  font: string;
-  textAlign: CanvasTextAlign;
-  textBaseline: CanvasTextBaseline;
-  fillRect(x: number, y: number, width: number, height: number): void;
-  fillText(text: string, x: number, y: number): void;
+export interface CardCanvas extends TimelineCanvas {
   measureText(text: string): { width: number };
 }
 
@@ -150,12 +162,23 @@ export const CARD_COLOURS = {
   muted: "#55554f",
   ahead: "#0b6b4c",
   behind: "#b3261e",
+  /** The runs of the bar. The stations have the tone of `ahead`, which is the accent of the page. */
+  run: "#389a73",
 } as const;
 
 const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-const MARGIN = 50;
-const GAP = 40;
-const COLUMN = (CARD_WIDTH - 2 * MARGIN - GAP) / 2;
+const MARGIN = 40;
+const FULL = CARD_WIDTH - 2 * MARGIN;
+const TILE_GAP = 30;
+const TILE = (FULL - TILE_GAP) / 2;
+const TILE_PADDING = 20;
+// The table. The runs show only their number, so the names of the stations
+// get the room. The times are sized for under an hour ("59:59", "+59:59").
+const RUNS = 270;
+const STATIONS_LEFT = MARGIN + RUNS + 40;
+const DIFF = 123;
+const TIME = 103;
+const CELL_GAP = 8;
 
 function diffColour(seconds: number): string {
   const rounded = Math.round(seconds);
@@ -166,8 +189,8 @@ function diffColour(seconds: number): string {
 
 /**
  * Writes `text` so it fits in `maxWidth`, shrinking the font from `size`
- * down to MIN_FONT_PX if needed. `x` is the left edge, or the right edge
- * when `align` is "right".
+ * down to MIN_FONT_PX if needed, and then cutting the text. `x` is the left
+ * edge, or the right edge when `align` is "right".
  */
 function text(
   ctx: CardCanvas,
@@ -182,48 +205,93 @@ function text(
     if (size <= MIN_FONT_PX || ctx.measureText(value).width <= options.maxWidth) break;
     size = Math.max(MIN_FONT_PX, size - 2);
   }
+  let shown = value;
+  for (let kept = [...value]; kept.length > 1 && ctx.measureText(shown).width > options.maxWidth; ) {
+    kept = kept.slice(0, -1);
+    shown = `${kept.join("").trimEnd()}\u2026`;
+  }
   ctx.fillStyle = options.colour;
   ctx.textAlign = options.align ?? "left";
   ctx.textBaseline = "alphabetic";
-  ctx.fillText(value, x, y);
+  ctx.fillText(shown, x, y);
 }
 
-/** Paints the card. The canvas must be CARD_WIDTH x CARD_HEIGHT pixels. */
-export function drawCard(ctx: CardCanvas, model: CardModel, language: Language): void {
-  const full = CARD_WIDTH - 2 * MARGIN;
+/** The words of `value` in as few lines of `maxWidth` as they need, at MIN_FONT_PX. */
+function wrap(ctx: CardCanvas, value: string, weight: number, maxWidth: number): string[] {
+  ctx.font = `${weight} ${MIN_FONT_PX}px ${FONT_FAMILY}`;
+  const lines: string[] = [];
+  for (const word of value.split(" ")) {
+    const longer = lines.length > 0 ? `${lines.at(-1)} ${word}` : word;
+    if (lines.length > 0 && ctx.measureText(longer).width <= maxWidth) lines[lines.length - 1] = longer;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+/**
+ * Paints the card. The canvas must be CARD_WIDTH x CARD_HEIGHT pixels.
+ * `stations` holds the names of the 8 stations in race order.
+ */
+export function drawCard(
+  ctx: CardCanvas,
+  model: CardModel,
+  language: Language,
+  stations: readonly string[] = stationNames(language),
+): void {
   ctx.fillStyle = CARD_COLOURS.background;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-  // Header: finish time and the difference from the plan.
-  text(ctx, t(language, "appTitle"), MARGIN, 100, { size: 40, weight: 600, colour: CARD_COLOURS.muted, maxWidth: full });
-  text(ctx, t(language, "finishTime"), MARGIN, 190, { size: 40, colour: CARD_COLOURS.muted, maxWidth: full });
-  text(ctx, formatDuration(model.finishSeconds), MARGIN, 310, { size: 120, weight: 700, colour: CARD_COLOURS.ink, maxWidth: full });
-  text(ctx, differenceText(language, model.diffSeconds), MARGIN, 380, {
+  // Header: finish time and the difference from the plan, with the name of the page on the right.
+  const sideWidth = 380;
+  const right = CARD_WIDTH - MARGIN;
+  text(ctx, t(language, "finishTime"), MARGIN, 90, { size: 40, colour: CARD_COLOURS.muted, maxWidth: FULL - sideWidth });
+  text(ctx, t(language, "appTitle"), right, 90, { size: 40, weight: 600, colour: CARD_COLOURS.muted, maxWidth: sideWidth, align: "right" });
+  if (model.invented) {
+    text(ctx, t(language, "exampleCard"), right, 145, { size: 36, weight: 600, colour: CARD_COLOURS.ink, maxWidth: sideWidth, align: "right" });
+  }
+  text(ctx, formatDuration(model.finishSeconds), MARGIN, 205, { size: 120, weight: 700, colour: CARD_COLOURS.ink, maxWidth: FULL - sideWidth });
+  text(ctx, differenceText(language, model.diffSeconds), MARGIN, 272, {
     size: 44,
     weight: 600,
     colour: diffColour(model.diffSeconds),
-    maxWidth: full,
+    maxWidth: FULL - sideWidth,
   });
 
+  // The race as one bar, to scale, with the heart rate over it and its average next to the line.
+  const pulse = model.timeline?.heartRate;
+  if (pulse) {
+    text(ctx, t(language, "cardPulse", { average: pulse.average }), right, 272, { size: 36, colour: CARD_COLOURS.muted, maxWidth: sideWidth, align: "right" });
+  }
+  if (model.timeline) {
+    drawTimeline(ctx, model.timeline, { x: MARGIN, y: 300, width: FULL, height: 190 }, {
+      run: CARD_COLOURS.run,
+      station: CARD_COLOURS.ahead,
+      pulse: CARD_COLOURS.ink,
+      number: CARD_COLOURS.ink,
+      font: `600 ${MIN_FONT_PX}px ${FONT_FAMILY}`,
+    });
+  }
+
   // Two tiles: strongest and weakest segment.
-  const tileTop = 430;
-  const tileHeight = 200;
+  const tileTop = 520;
+  const tileHeight = 170;
   const tiles: Array<[string, CardRow]> = [
     [t(language, "strongest"), model.strongest],
     [t(language, "weakest"), model.weakest],
   ];
   tiles.forEach(([label, row], i) => {
-    const x = MARGIN + i * (COLUMN + GAP);
-    const inner = COLUMN - 60;
+    const left = MARGIN + i * (TILE + TILE_GAP);
+    const x = left + TILE_PADDING;
+    const maxWidth = TILE - 2 * TILE_PADDING;
     ctx.fillStyle = CARD_COLOURS.tile;
-    ctx.fillRect(x, tileTop, COLUMN, tileHeight);
-    text(ctx, label, x + 30, tileTop + 60, { size: 36, colour: CARD_COLOURS.muted, maxWidth: inner });
-    text(ctx, segmentLabel(language, row), x + 30, tileTop + 120, { size: 48, weight: 700, colour: CARD_COLOURS.ink, maxWidth: inner });
-    text(ctx, formatDiff(row.diffSeconds), x + 30, tileTop + 175, {
+    ctx.fillRect(left, tileTop, TILE, tileHeight);
+    text(ctx, label, x, tileTop + 48, { size: 36, colour: CARD_COLOURS.muted, maxWidth });
+    text(ctx, segmentLabel(language, row, stations), x, tileTop + 102, { size: 48, weight: 700, colour: CARD_COLOURS.ink, maxWidth });
+    text(ctx, formatDiff(row.diffSeconds), x, tileTop + 152, {
       size: 40,
       weight: 600,
       colour: diffColour(row.diffSeconds),
-      maxWidth: inner,
+      maxWidth,
     });
   });
 
@@ -231,41 +299,57 @@ export function drawCard(ctx: CardCanvas, model: CardModel, language: Language):
   // the segment, its time and its difference from the plan. The heading of the
   // runs says that they hold the walk through the transition area, so nobody
   // reads them as 1 km times.
-  const tableTop = 680;
-  text(ctx, t(language, "differenceFromPlan"), MARGIN, tableTop, { size: 36, colour: CARD_COLOURS.muted, maxWidth: full });
+  const tableTop = 740;
+  text(ctx, t(language, "differenceFromPlan"), MARGIN, tableTop, { size: 36, colour: CARD_COLOURS.muted, maxWidth: FULL });
   ctx.fillStyle = CARD_COLOURS.rule;
-  ctx.fillRect(MARGIN, tableTop + 20, full, 3);
-  const headingY = tableTop + 72;
-  text(ctx, t(language, "runsColumn"), MARGIN, headingY, { size: 36, weight: 600, colour: CARD_COLOURS.muted, maxWidth: COLUMN });
-  text(ctx, t(language, "stationsColumn"), MARGIN + COLUMN + GAP, headingY, { size: 36, weight: 600, colour: CARD_COLOURS.muted, maxWidth: COLUMN });
-  const rowHeight = 68;
+  ctx.fillRect(MARGIN, tableTop + 16, FULL, 3);
+  const headingY = tableTop + 104;
+  const heading = { size: MIN_FONT_PX, weight: 600, colour: CARD_COLOURS.muted };
+  const lines = wrap(ctx, t(language, "runsColumn"), heading.weight, RUNS);
+  lines.forEach((line, i) =>
+    text(ctx, line, MARGIN, headingY - 42 * (lines.length - 1 - i), { ...heading, maxWidth: RUNS }),
+  );
+  text(ctx, t(language, "stationsColumn"), STATIONS_LEFT, headingY, { ...heading, maxWidth: CARD_WIDTH - MARGIN - STATIONS_LEFT });
+  const rowHeight = 59;
   for (const row of model.rows) {
-    const x = MARGIN + (row.kind === "run" ? 0 : COLUMN + GAP);
+    const run = row.kind === "run";
+    const left = run ? MARGIN : STATIONS_LEFT;
+    const rowRight = run ? MARGIN + RUNS : right;
+    const timeRight = rowRight - DIFF - CELL_GAP;
     const y = headingY + row.index * rowHeight;
-    text(ctx, segmentLabel(language, row), x, y, { size: 40, colour: CARD_COLOURS.ink, maxWidth: 225 });
-    text(ctx, formatDuration(row.actualSeconds), x + 350, y, {
+    text(ctx, run ? String(row.index) : segmentLabel(language, row, stations), left, y, {
+      size: 40,
+      colour: run ? CARD_COLOURS.muted : CARD_COLOURS.ink,
+      maxWidth: timeRight - TIME - CELL_GAP - left,
+    });
+    text(ctx, formatDuration(row.actualSeconds), timeRight, y, {
       size: 40,
       weight: 600,
       colour: CARD_COLOURS.ink,
-      maxWidth: 115,
+      maxWidth: TIME,
       align: "right",
     });
-    text(ctx, formatDiff(row.diffSeconds), x + COLUMN, y, {
+    text(ctx, formatDiff(row.diffSeconds), rowRight, y, {
       size: 40,
       colour: diffColour(row.diffSeconds),
-      maxWidth: 110,
+      maxWidth: DIFF,
       align: "right",
     });
   }
 }
 
 /** Makes a canvas element with the card drawn on it. Browser only. */
-export function renderCard(model: CardModel, language: Language, doc: Document = document): HTMLCanvasElement {
+export function renderCard(
+  model: CardModel,
+  language: Language,
+  stations: readonly string[] = stationNames(language),
+  doc: Document = document,
+): HTMLCanvasElement {
   const canvas = doc.createElement("canvas");
   canvas.width = CARD_WIDTH;
   canvas.height = CARD_HEIGHT;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new CardError("This browser cannot draw the card.");
-  drawCard(ctx, model, language);
+  drawCard(ctx, model, language, stations);
   return canvas;
 }

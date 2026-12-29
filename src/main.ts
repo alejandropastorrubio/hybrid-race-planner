@@ -20,9 +20,21 @@ import {
 import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
 import { LANGUAGES, pickLanguage, t, type Language, type MessageKey, type Params } from "./i18n";
 import { PARSE_ERROR_TEXT } from "./i18n/parse-errors";
-import { ParseError, raceOrder, SEGMENTS_PER_KIND } from "./types";
+import { canShareFile, cardFile, shareFile } from "./share";
+import {
+  MAX_STATION_NAME,
+  NO_OWN_NAMES,
+  readStationNames,
+  stationNames,
+  withStationName,
+  writeStationNames,
+  type OwnStationNames,
+} from "./stations";
+import { timeline, timelineFacts, timelineSvg, type Timeline } from "./timeline";
+import { ParseError, raceOrder, SEGMENTS_PER_KIND, type SegmentKind } from "./types";
 
 const LANGUAGE_KEY = "language";
+const STATION_NAMES_KEY = "station-names";
 
 /** The invented race for somebody without a file, written by npm run fixtures. */
 const EXAMPLE_URL = "./example-race.xml";
@@ -42,6 +54,10 @@ const ui = {
   example: element<HTMLButtonElement>("example"),
   exampleNote: element("example-note"),
   splits: element("splits"),
+  glance: element("glance"),
+  glancePicture: element("glance-picture"),
+  glancePulse: element("glance-pulse"),
+  glancePulseText: element("glance-pulse-text"),
   splitsMethod: element("splits-method"),
   splitsDoubts: element("splits-doubts"),
   splitsUnsure: element("splits-unsure"),
@@ -54,6 +70,8 @@ const ui = {
   splitList: element<HTMLOListElement>("split-list"),
   finish: element<HTMLOutputElement>("finish"),
   splitsError: element("splits-error"),
+  nameList: element<HTMLOListElement>("name-list"),
+  usualNames: element<HTMLButtonElement>("usual-names"),
   plan: element("plan"),
   planBasis: element("plan-basis"),
   target: element<HTMLInputElement>("target"),
@@ -68,15 +86,34 @@ const ui = {
   cardTitle: element("card-title"),
   cardImage: element<HTMLImageElement>("card-image"),
   save: element<HTMLAnchorElement>("save"),
+  share: element<HTMLButtonElement>("share"),
+  shareError: element("share-error"),
 };
 
 const state: {
   language: Language;
   reading: RaceReading | null;
+  /** True while the race on the page is the invented one. */
+  invented: boolean;
+  /** The race in the picture: the last one with its 16 times. */
+  glance: Timeline | null;
   /** True once the user changes the target, so it no longer follows the times. */
   targetTouched: boolean;
   cardUrl: string | null;
-} = { language: initialLanguage(), reading: null, targetTouched: false, cardUrl: null };
+  /** The card on the page as a file, for the share sheet. */
+  cardFile: File | null;
+  /** The names of stations that the user changed. */
+  ownNames: OwnStationNames;
+} = {
+  language: initialLanguage(),
+  reading: null,
+  invented: false,
+  glance: null,
+  targetTouched: false,
+  cardUrl: null,
+  cardFile: null,
+  ownNames: readStationNames(recall(STATION_NAMES_KEY)),
+};
 
 const METHOD_TEXT: Record<RaceReading["method"], MessageKey> = {
   laps: "splitsFromLaps",
@@ -85,15 +122,28 @@ const METHOD_TEXT: Record<RaceReading["method"], MessageKey> = {
   hand: "splitsByHand",
 };
 
-function initialLanguage(): Language {
+// What the browser keeps between visits. Storage can be blocked: then nothing
+// is kept, and the page works the same.
+
+function recall(key: string): string | null {
   try {
-    const saved = localStorage.getItem(LANGUAGE_KEY);
-    const known = LANGUAGES.find((language) => language === saved);
-    if (known) return known;
+    return localStorage.getItem(key);
   } catch {
-    // Storage can be blocked; the browser's languages still work.
+    return null;
   }
-  return pickLanguage(navigator.languages ?? [navigator.language]);
+}
+
+function remember(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not kept; the choice still applies now.
+  }
+}
+
+function initialLanguage(): Language {
+  const saved = recall(LANGUAGE_KEY);
+  return LANGUAGES.find((language) => language === saved) ?? pickLanguage(navigator.languages ?? [navigator.language]);
 }
 
 // Texts
@@ -106,21 +156,37 @@ function applyTexts(): void {
   for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
     node.textContent = t(language, node.dataset.i18n as MessageKey);
   }
-  for (const label of document.querySelectorAll<HTMLElement>("[data-segment]")) {
-    const [kind, index] = (label.dataset.segment ?? "").split(":");
-    label.textContent = segmentLabel(language, { kind: kind === "run" ? "run" : "station", index: Number(index) });
+  for (const label of document.querySelectorAll<HTMLElement>("[data-station]")) {
+    label.textContent = t(language, "segmentStation", { n: Number(label.dataset.station) });
   }
-  for (const label of document.querySelectorAll<HTMLElement>("[data-weight]")) {
-    label.textContent = t(language, "assumptionStationWeight", { n: Number(label.dataset.weight) });
-  }
-  if (state.reading) showReading(state.reading);
+  fillNames();
+  applyNames();
   const file = ui.file.files?.[0];
   if (file) ui.fileName.textContent = file.name;
   // Errors already shown are written again in the new language.
-  for (const node of [ui.fileError, ui.splitsError, ui.planError]) {
+  for (const node of [ui.fileError, ui.splitsError, ui.planError, ui.shareError]) {
     const key = node.dataset.key as MessageKey | undefined;
     node.textContent = key ? t(language, key, JSON.parse(node.dataset.params ?? "{}") as Params) : "";
   }
+}
+
+/** The name of a segment as the page shows it now. */
+function nameOf(segment: { kind: SegmentKind; index: number }): string {
+  return segmentLabel(state.language, segment, stationNames(state.language, state.ownNames));
+}
+
+/** Writes the names of the segments wherever the page shows them. */
+function applyNames(): void {
+  for (const label of document.querySelectorAll<HTMLElement>("[data-segment]")) {
+    const [kind, index] = (label.dataset.segment ?? "").split(":");
+    label.textContent = nameOf({ kind: kind === "run" ? "run" : "station", index: Number(index) });
+  }
+  for (const label of document.querySelectorAll<HTMLElement>("[data-weight]")) {
+    const station = nameOf({ kind: "station", index: Number(label.dataset.weight) });
+    label.textContent = t(state.language, "assumptionStationWeight", { station });
+  }
+  if (state.reading) showReading(state.reading);
+  updateGlance();
 }
 
 function showError(node: HTMLElement, key: MessageKey | null, params: Params = {}): void {
@@ -149,7 +215,7 @@ function showReading(reading: RaceReading): void {
     }),
   );
   const order = raceOrder();
-  const segments = reading.check.map((i) => segmentLabel(language, order[i]!)).join(", ");
+  const segments = reading.check.map((i) => nameOf(order[i]!)).join(", ");
   ui.checkFirst.hidden = segments === "";
   ui.checkFirst.textContent = segments ? t(language, "checkFirst", { segments }) : "";
   ui.tip.hidden = reading.tip === null;
@@ -211,6 +277,38 @@ function buildWeightRows(): void {
   ui.weightList.replaceChildren(...items);
 }
 
+function buildNameRows(): void {
+  const items: HTMLLIElement[] = [];
+  for (let n = 1; n <= SEGMENTS_PER_KIND; n++) {
+    const input = document.createElement("input");
+    input.id = `name-${n}`;
+    input.className = "name";
+    input.type = "text";
+    input.autocomplete = "off";
+    input.maxLength = MAX_STATION_NAME;
+    input.addEventListener("input", () => setNames(withStationName(state.ownNames, state.language, n, input.value)));
+    // An emptied field gets the usual name back once the user leaves it.
+    input.addEventListener("change", fillNames);
+    items.push(row({ attribute: "data-station", value: String(n) }, input));
+  }
+  ui.nameList.replaceChildren(...items);
+}
+
+function fillNames(): void {
+  const names = stationNames(state.language, state.ownNames);
+  ui.nameList.querySelectorAll("input").forEach((input, i) => {
+    input.value = names[i] ?? "";
+  });
+}
+
+function setNames(names: OwnStationNames): void {
+  state.ownNames = names;
+  remember(STATION_NAMES_KEY, writeStationNames(names));
+  applyNames();
+  // A card made before has the old names.
+  hideCard();
+}
+
 function splitInputs(): HTMLInputElement[] {
   return [...ui.splitList.querySelectorAll<HTMLInputElement>("input")];
 }
@@ -237,7 +335,39 @@ function updateFinish(): void {
   if (finish !== null && !state.targetTouched) ui.target.value = formatDuration(suggestedTarget(finish));
   const settings = settingsFromTimes(seconds);
   if (settings) followSettings(settings, "planFromRace");
+  updateGlance();
   updatePlan();
+}
+
+/**
+ * Draws the 16 times to scale. While one of them is half typed, the last
+ * picture stays, only paler: without it the page would jump at every key.
+ */
+function updateGlance(): void {
+  const seconds = splitInputs().map((input) => parseDuration(input.value));
+  const typed =
+    invalidDurations(seconds).length === 0 ? timeline(seconds as number[], state.reading?.start, state.reading?.heartRate) : null;
+  ui.glance.classList.toggle("old", typed === null);
+  // The last picture is drawn again too: the language or a name may have changed.
+  const race = typed ?? state.glance;
+  state.glance = race;
+  ui.glance.hidden = race === null;
+  if (!race) return;
+  const { language } = state;
+  const facts = timelineFacts(race);
+  const label = t(language, "glanceAlt", {
+    runs: formatDuration(facts.runSeconds),
+    runShare: Math.round((100 * facts.runSeconds) / race.totalSeconds),
+    stations: formatDuration(facts.stationSeconds),
+    run: nameOf(facts.longestRun),
+    runTime: formatDuration(facts.longestRun.seconds),
+    station: nameOf(facts.longestStation),
+    stationTime: formatDuration(facts.longestStation.seconds),
+  });
+  ui.glancePicture.replaceChildren(timelineSvg(race, label));
+  const pulse = race.heartRate;
+  ui.glancePulse.hidden = !pulse;
+  if (pulse) ui.glancePulseText.textContent = t(language, "glancePulse", { average: pulse.average, highest: pulse.highest });
 }
 
 // The plan
@@ -304,7 +434,15 @@ function updatePlan(): void {
       number.textContent = String(i + 1);
       line.append(number);
       for (const target of targets.slice(2 * i, 2 * i + 2)) {
+        if (target.kind === "station") {
+          const name = document.createElement("td");
+          name.className = "name";
+          name.dataset.segment = `station:${target.index}`;
+          name.textContent = nameOf(target);
+          line.append(name);
+        }
         const cell = document.createElement("td");
+        cell.className = "target";
         cell.textContent = formatDuration(target.seconds);
         line.append(cell);
       }
@@ -383,11 +521,13 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
 
   state.reading = reading;
   state.targetTouched = false;
+  state.glance = null;
   buildSplitRows(reading.seconds);
   ui.marks.open = reading.method === "hand";
   ui.target.value = "";
   resetSettings();
   showError(ui.splitsError, null);
+  state.invented = invented;
   ui.exampleNote.hidden = !invented;
   ui.splits.hidden = false;
   ui.plan.hidden = false;
@@ -410,6 +550,8 @@ function hideCard(): void {
   ui.card.hidden = true;
   if (state.cardUrl) URL.revokeObjectURL(state.cardUrl);
   state.cardUrl = null;
+  state.cardFile = null;
+  showError(ui.shareError, null);
 }
 
 /** Makes the card, and goes to it unless it is only drawn again in another language. */
@@ -430,20 +572,22 @@ function makeCard(goToCard: boolean): void {
   showPlanError(null);
 
   const segments = segmentsFromDurations(state.reading?.start ?? 0, seconds as number[]);
-  const model = cardModel(segments, result.plan);
-  const canvas = renderCard(model, state.language);
+  const model = cardModel(segments, result.plan, { heartRate: state.reading?.heartRate, invented: state.invented });
+  const canvas = renderCard(model, state.language, stationNames(state.language, state.ownNames));
   canvas.toBlob((blob) => {
     if (!blob) return;
     hideCard();
     state.cardUrl = URL.createObjectURL(blob);
     ui.cardImage.src = state.cardUrl;
     ui.save.href = state.cardUrl;
+    state.cardFile = cardFile(blob, ui.save.download);
+    ui.share.hidden = !canShareFile(navigator, state.cardFile);
     ui.card.hidden = false;
     ui.cardImage.alt = t(state.language, "cardAlt", {
       finish: formatDuration(model.finishSeconds),
       difference: differenceText(state.language, model.diffSeconds),
-      strongest: segmentLabel(state.language, model.strongest),
-      weakest: segmentLabel(state.language, model.weakest),
+      strongest: nameOf(model.strongest),
+      weakest: nameOf(model.weakest),
     });
     if (!goToCard) return;
     ui.cardTitle.focus({ preventScroll: true });
@@ -452,15 +596,21 @@ function makeCard(goToCard: boolean): void {
   }, "image/png");
 }
 
+/** Opens the phone's own share sheet with the card. */
+async function shareCard(): Promise<void> {
+  const file = state.cardFile;
+  if (!file) return;
+  showError(ui.shareError, null);
+  const result = await shareFile(navigator, file);
+  // The card may have changed while the sheet was open.
+  if (result === "failed" && state.cardFile === file) showError(ui.shareError, "errorShare");
+}
+
 // Wiring
 
 ui.language.addEventListener("change", () => {
   state.language = LANGUAGES.find((language) => language === ui.language.value) ?? "en";
-  try {
-    localStorage.setItem(LANGUAGE_KEY, state.language);
-  } catch {
-    // Not saved; the choice still applies now.
-  }
+  remember(LANGUAGE_KEY, state.language);
   // Already announced, and the page shows the same text in the new language.
   ui.fileStatus.textContent = "";
   applyTexts();
@@ -474,11 +624,17 @@ ui.file.addEventListener("change", () => {
 
 ui.example.addEventListener("click", () => void loadExample());
 ui.make.addEventListener("click", () => makeCard(true));
+ui.share.addEventListener("click", () => void shareCard());
 ui.target.addEventListener("input", () => {
   state.targetTouched = true;
   updatePlan();
 });
+ui.usualNames.addEventListener("click", () => {
+  setNames(NO_OWN_NAMES);
+  fillNames();
+});
 
+buildNameRows();
 buildWeightRows();
 for (const input of settingInputs()) {
   input.addEventListener("input", () => {

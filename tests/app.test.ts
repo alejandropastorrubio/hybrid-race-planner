@@ -77,6 +77,15 @@ describe("readRace", () => {
   /** One sample every 5 s with the distance stuck at zero, as an interval mode writes it. */
   const still = (until: number) => Array.from({ length: Math.floor(until / 5) + 1 }, (_, i) => ({ time: i * 5, distance: 0, heartRate: 150 }));
 
+  it("gives the heart rate of the file, but not when nobody knows where the race starts", () => {
+    const activity = readActivity("tcx", read("race-fast.laps.tcx"));
+    const { heartRate } = readRace(activity, "tcx");
+    expect(heartRate).toHaveLength(activity.points.length);
+    expect(heartRate[10]).toEqual({ time: activity.points[10]!.time, bpm: activity.points[10]!.heartRate });
+    expect(readRace({ points: still(1800), laps: [] }, "tcx")).toMatchObject({ method: "hand", heartRate: [] });
+    expect(readRace({ ...activity, points: activity.points.map(({ time, distance }) => ({ time, distance })) }, "tcx").heartRate).toEqual([]);
+  });
+
   it("adds nothing to a result it is sure about", () => {
     const reading = readRace(readActivity("tcx", read("race-fast.laps.tcx")), "tcx");
     expect(reading).toMatchObject({ method: "laps", confident: true, reasons: [], check: [], marks: [], tip: null });
@@ -228,6 +237,13 @@ describe("a synthetic file all the way to a card", () => {
     const texts: string[] = [];
     const canvas: CardCanvas = {
       fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      lineJoin: "miter",
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      stroke: () => {},
       font: "",
       textAlign: "left",
       textBaseline: "alphabetic",
@@ -236,7 +252,7 @@ describe("a synthetic file all the way to a card", () => {
       measureText: (text) => ({ width: text.length * 20 }),
     };
     drawCard(canvas, model, "es");
-    expect(texts).toContain("Carrera 1");
-    expect(texts).toContain("Estación 8");
+    expect(texts).toContain("Carreras +");
+    expect(texts).toContain("Wall balls");
   });
 });

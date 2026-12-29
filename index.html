@@ -46,6 +46,14 @@
       <section id="splits" aria-labelledby="splits-title" hidden>
         <h2 id="splits-title" data-i18n="splitsTitle">Splits</h2>
         <p id="example-note" class="example" data-i18n="exampleNote" hidden></p>
+        <figure id="glance" hidden>
+          <div id="glance-picture"></div>
+          <figcaption>
+            <span><i class="swatch run" aria-hidden="true"></i><span data-i18n="runsColumn">Runs + transition</span></span>
+            <span><i class="swatch station" aria-hidden="true"></i><span data-i18n="stationsColumn">Stations</span></span>
+            <span id="glance-pulse"><i class="swatch pulse" aria-hidden="true"></i><span id="glance-pulse-text"></span></span>
+          </figcaption>
+        </figure>
         <p id="splits-method"></p>
         <div id="splits-doubts" class="warning" hidden>
           <p id="splits-unsure" data-i18n="splitsUnsure"></p>
@@ -78,6 +86,12 @@
         </fieldset>
         <p class="total"><span data-i18n="finishTime">Finish time</span>: <output id="finish" aria-live="off"></output></p>
         <p id="splits-error" class="error" role="alert"></p>
+        <details id="names">
+          <summary data-i18n="namesTitle">Names of the stations</summary>
+          <p class="note" data-i18n="namesNote"></p>
+          <ol id="name-list" class="rows"></ol>
+          <button id="usual-names" class="secondary" type="button" data-i18n="usualNames">Use the usual names</button>
+        </details>
       </section>
 
       <section id="plan" aria-labelledby="plan-title" hidden>
@@ -106,7 +120,7 @@
             <tr>
               <th scope="col"><span class="visually-hidden" data-i18n="targetNumber">Number</span></th>
               <th scope="col" data-i18n="runsColumn">Runs + transition</th>
-              <th scope="col" data-i18n="stationsColumn">Stations</th>
+              <th scope="col" class="name" colspan="2" data-i18n="stationsColumn">Stations</th>
             </tr>
           </thead>
           <tbody id="target-rows"></tbody>
@@ -118,7 +132,11 @@
       <section id="card" aria-labelledby="card-title" hidden>
         <h2 id="card-title" tabindex="-1" data-i18n="cardTitle">Debrief card</h2>
         <img id="card-image" alt="" width="1080" height="1350" />
-        <a id="save" class="button" download="race-card.png" data-i18n="saveCard">Save the image</a>
+        <div class="actions">
+          <a id="save" class="button" download="race-card.png" data-i18n="saveCard">Save the image</a>
+          <button id="share" class="secondary" type="button" data-i18n="shareCard" hidden>Share it</button>
+        </div>
+        <p id="share-error" class="error" role="alert"></p>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

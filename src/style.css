@@ -7,6 +7,8 @@
   --accent: #0b6b4c;
   --error: #b3261e;
   --warning-bg: #fff4d6;
+  /* The two tones of the bar: the stations have the accent. */
+  --run: #389a73;
   color-scheme: light dark;
 }
 
@@ -20,6 +22,7 @@
     --accent: #5fd3a6;
     --error: #ff8a80;
     --warning-bg: #3d3416;
+    --run: #2c8f68;
   }
 }
 
@@ -32,6 +35,7 @@ body {
   background: var(--background);
   color: var(--ink);
   font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: break-word;
 }
 
 body > header,
@@ -66,6 +70,80 @@ section {
   border-radius: 0.75rem;
   padding: 1rem;
   margin-top: 1rem;
+}
+
+/* The race at a glance. The pieces also differ in height, not only in tone. */
+figure {
+  margin: 0.75rem 0;
+}
+
+#glance.old {
+  opacity: 0.35;
+}
+
+#glance svg {
+  display: block;
+}
+
+#glance .run {
+  fill: var(--run);
+  background: var(--run);
+}
+
+#glance .station {
+  fill: var(--accent);
+  background: var(--accent);
+}
+
+#glance rect {
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+#glance polyline {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+
+#glance text {
+  fill: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+#glance .number {
+  fill: var(--ink);
+  font-weight: 600;
+}
+
+#glance figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* As tall as their pieces in the picture. */
+.swatch {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.55rem;
+  margin-right: 0.4rem;
+}
+
+.swatch.station {
+  height: 0.95rem;
+  vertical-align: -0.15rem;
+}
+
+.swatch.pulse {
+  width: 1rem;
+  height: 0;
+  border-top: 2px solid var(--ink);
+  vertical-align: 0.25rem;
 }
 
 .note,
@@ -184,10 +262,24 @@ legend {
   margin: 0.25rem 0;
 }
 
+/* A name typed by the user can be one long word. */
+.rows label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .rows input {
+  flex-shrink: 0;
   width: 6.5rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.rows input.name {
+  flex: 1;
+  width: 0;
+  max-width: 14rem;
+  text-align: left;
 }
 
 .field input {
@@ -264,6 +356,14 @@ td:first-child {
   text-align: left;
 }
 
+/* The names of the stations take what the times leave. */
+#targets .name {
+  width: 50%;
+  padding-left: 1rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 tbody th {
   font-weight: 400;
 }
@@ -297,11 +397,23 @@ button,
   padding: 0.5rem 1rem;
   border: 0;
   border-radius: 0.5rem;
+  text-align: center;
   background: var(--accent);
   color: var(--background);
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.actions > * {
+  flex: 1 1 auto;
+  width: auto;
 }
 
 /* A second choice next to a main one. */

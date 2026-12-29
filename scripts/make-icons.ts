@@ -57,7 +57,7 @@ async function drawPreview(page: Cdp): Promise<Buffer> {
     h1 { font-size: 84px; line-height: 1; margin: 24px 0 28px; letter-spacing: -0.02em; }
     p { font-size: 38px; line-height: 1.3; margin: 0; text-wrap: balance; }
     img { position: absolute; right: 64px; top: 50%; width: 440px; border-radius: 24px; transform: translateY(-50%); }
-  </style><main>${icon}<h1>${en.appTitle}</h1><p>${en.appTagline}</p></main><img src="data:image/png;base64,${card}">`;
+  </style><main>${icon}<h1>${en.appTitle}</h1><p>${en.introTitle}.</p></main><img src="data:image/png;base64,${card}">`;
   await page.send("Page.setDocumentContent", { frameId: frameTree.frame.id, html });
   await page.waitFor("document.images.length === 1 && document.images[0].complete", "the card");
   const { data } = await page.send<{ data: string }>("Page.captureScreenshot", { format: "png" });

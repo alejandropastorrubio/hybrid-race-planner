@@ -15,7 +15,7 @@ In a hybrid race you run about 1 km, do a workout such as rowing or pushing a sl
 ## What it does
 
 1. **Reads your watch file** (FIT, TCX or GPX).
-2. **Finds the 8 runs and 8 stations**, from the laps you pressed or, without them, from your pace. You can correct any time by hand, and change the names of the stations.
+2. **Finds the 8 runs and 8 stations**, from the laps you pressed or, without them, from your pace. It draws them as one bar, to scale, with your heart rate over it. You can correct any time by hand, and change the names of the stations.
 3. **Makes a pacing plan** with a target for each run and station, for the finish time you want. It starts from how you shared out your time in that race, and you can change it.
 4. **Draws a card** to save and share, like the one above.
 
@@ -23,7 +23,7 @@ If it cannot find the race, it says what the watch did not record and lets you t
 
 A run here goes from the start line, or from leaving a station, to entering the next station. It includes the walk through the transition area, the space between the running track and the stations, so it is longer than your time for 1 km.
 
-It works in Spanish, Catalan and English. **Your file never leaves your device**: everything runs in the browser, with no server and no account.
+It works in Spanish, Catalan and English. **Your file never leaves your device**: everything runs in the browser, with no server and no account. After the first visit it also opens without a connection, and a phone can keep it on its home screen.
 
 ## Does it work?
 
@@ -44,7 +44,7 @@ npm ci        # install
 npm run dev   # open the address it prints
 ```
 
-For development: `npm test` runs the tests, `npm run build` builds the site and `npm run fixtures` rewrites the invented races. After a build, `node --experimental-strip-types scripts/check-page.ts` checks the page in Chrome, and `scripts/draw-images.ts`, run the same way, draws the pictures above.
+For development: `npm test` runs the tests, `npm run build` builds the site and `npm run fixtures` rewrites the invented races. After a build, `node --experimental-strip-types scripts/check-page.ts` checks the page in Chrome ([the list for its look](docs/look.md) is for the eye), and `scripts/draw-images.ts`, run the same way, draws the pictures above.
 
 ## Learn more
 

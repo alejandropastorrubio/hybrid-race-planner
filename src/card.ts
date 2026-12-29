@@ -338,6 +338,15 @@ export function drawCard(
   }
 }
 
+/**
+ * The drawing as a PNG image. `canvas.toBlob` would be the usual way, but Chrome
+ * does it when it is idle: after typing in a field, that took 6.7 seconds.
+ */
+export function pngOf(canvas: HTMLCanvasElement): Blob {
+  const bytes = atob(canvas.toDataURL("image/png").split(",")[1] ?? "");
+  return new Blob([Uint8Array.from(bytes, (character) => character.charCodeAt(0))], { type: "image/png" });
+}
+
 /** Makes a canvas element with the card drawn on it. Browser only. */
 export function renderCard(
   model: CardModel,

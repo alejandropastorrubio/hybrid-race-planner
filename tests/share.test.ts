@@ -38,6 +38,8 @@ describe("sharing the card", () => {
   it("tells a closed sheet from a failure", async () => {
     const failing = (name: string): Sharer => ({ canShare: () => true, share: () => Promise.reject(named(name)) });
     expect(await shareFile(failing("AbortError"), file)).toBe("cancelled");
+    // A second tap while the sheet is still open.
+    expect(await shareFile(failing("InvalidStateError"), file)).toBe("cancelled");
     expect(await shareFile(failing("NotAllowedError"), file)).toBe("failed");
     expect(await shareFile({}, file)).toBe("failed");
   });

@@ -34,7 +34,9 @@ export async function shareFile(sharer: Sharer, file: File): Promise<ShareResult
     await sharer.share!({ files: [file] });
     return "shared";
   } catch (error) {
-    // Closing the sheet is a choice, not a failure.
-    return error instanceof Error && error.name === "AbortError" ? "cancelled" : "failed";
+    // Closing the sheet is a choice, not a failure. Nor is a second tap while the
+    // sheet is open: the browser refuses that one and the first goes on.
+    const name = error instanceof Error ? error.name : "";
+    return name === "AbortError" || name === "InvalidStateError" ? "cancelled" : "failed";
   }
 }

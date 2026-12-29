@@ -480,12 +480,14 @@ async function checkShare(port: number, origin: string): Promise<string[]> {
       if (given !== "files race-card.png 1080 1350") problems.push(`the sheet got "${given}"`);
       await tap("AbortError", 2);
       if ((await error()) !== "") problems.push(`closing the sheet shows "${await error()}"`);
-      await tap("NotAllowedError", 3);
+      await tap("InvalidStateError", 3);
+      if ((await error()) !== "") problems.push(`a second tap with the sheet open shows "${await error()}"`);
+      await tap("NotAllowedError", 4);
       if (!(await error()).startsWith("The image could not be shared.")) problems.push(`a failed share shows "${await error()}"`);
       if (options.screenshots) await screenshot(page, "share");
       const width = await page.evaluate<number>("document.documentElement.scrollWidth");
       if (width > 375) problems.push(`the page is ${width} px wide at 375 px`);
-      await tap(null, 4);
+      await tap(null, 5);
       if ((await error()) !== "") problems.push("the error stays after sharing");
     }
     problems.push(...(await requestProblems(page, origin, loaded)));

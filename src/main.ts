@@ -3,6 +3,7 @@
 
 import "./style.css";
 import {
+  EQUAL_SETTINGS,
   detectFormat,
   invalidDurations,
   parseDuration,
@@ -10,8 +11,10 @@ import {
   readActivity,
   readRace,
   segmentsFromDurations,
+  settingsFromTimes,
   suggestedTarget,
   type PlanField,
+  type PlanSettings,
   type RaceReading,
 } from "./app/session";
 import { cardModel, differenceText, formatDuration, renderCard, segmentLabel } from "./card";
@@ -52,6 +55,7 @@ const ui = {
   finish: element<HTMLOutputElement>("finish"),
   splitsError: element("splits-error"),
   plan: element("plan"),
+  planBasis: element("plan-basis"),
   target: element<HTMLInputElement>("target"),
   runShare: element<HTMLInputElement>("run-share"),
   runFade: element<HTMLInputElement>("run-fade"),
@@ -199,9 +203,8 @@ function buildWeightRows(): void {
     const input = document.createElement("input");
     input.id = `weight-${n}`;
     input.type = "number";
-    input.min = "0.1";
-    input.step = "0.1";
-    input.value = "1";
+    input.min = "0.01";
+    input.step = "0.01";
     input.setAttribute("aria-describedby", "plan-error");
     items.push(row({ attribute: "data-weight", value: String(n) }, input));
   }
@@ -232,17 +235,55 @@ function updateFinish(): void {
   ui.finish.value = finish === null ? "\u2013" : formatDuration(finish);
   if (finish !== null) showError(ui.splitsError, null);
   if (finish !== null && !state.targetTouched) ui.target.value = formatDuration(suggestedTarget(finish));
+  const settings = settingsFromTimes(seconds);
+  if (settings) followSettings(settings, "planFromRace");
   updatePlan();
 }
 
 // The plan
 
+/**
+ * The settings that the user has not typed, with their exact values: the field
+ * shows a rounded one. They follow the times of the race. A setting leaves the
+ * list when the user types it.
+ */
+const following = new Map<HTMLInputElement, number>();
+
+function settingInputs(): HTMLInputElement[] {
+  return [ui.runShare, ui.runFade, ...ui.weightList.querySelectorAll<HTMLInputElement>("input")];
+}
+
+/** Puts every setting back to equal parts, until the times of the race are known. */
+function resetSettings(): void {
+  for (const input of settingInputs()) following.set(input, 0);
+  followSettings(EQUAL_SETTINGS, "planEqual");
+}
+
+/** Writes the settings that the user has not typed, and says where they come from. */
+function followSettings(settings: PlanSettings, basis: "planEqual" | "planFromRace"): void {
+  const values = [settings.runSharePercent, settings.runFadePercent, ...settings.stationWeights];
+  settingInputs().forEach((input, i) => {
+    if (!following.has(input)) return;
+    const value = values[i]!;
+    following.set(input, value);
+    const rounded = Number(value.toFixed(input.step === "0.01" ? 2 : 1));
+    input.value = String(Math.max(rounded, Number(input.min)));
+  });
+  ui.planBasis.dataset.i18n = basis;
+  ui.planBasis.textContent = t(state.language, basis);
+}
+
+function readSetting(input: HTMLInputElement): number {
+  return following.get(input) ?? input.valueAsNumber;
+}
+
 function readPlan(): ReturnType<typeof planFromInputs> {
+  const [runSharePercent, runFadePercent, ...stationWeights] = settingInputs().map(readSetting);
   return planFromInputs({
     target: ui.target.value,
-    runSharePercent: ui.runShare.valueAsNumber,
-    runFadePercent: ui.runFade.valueAsNumber,
-    stationWeights: [...ui.weightList.querySelectorAll<HTMLInputElement>("input")].map((input) => input.valueAsNumber),
+    runSharePercent: runSharePercent!,
+    runFadePercent: runFadePercent!,
+    stationWeights,
   });
 }
 
@@ -345,6 +386,7 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
   buildSplitRows(reading.seconds);
   ui.marks.open = reading.method === "hand";
   ui.target.value = "";
+  resetSettings();
   showError(ui.splitsError, null);
   ui.exampleNote.hidden = !invented;
   ui.splits.hidden = false;
@@ -434,9 +476,15 @@ ui.example.addEventListener("click", () => void loadExample());
 ui.make.addEventListener("click", () => makeCard(true));
 ui.target.addEventListener("input", () => {
   state.targetTouched = true;
+  updatePlan();
 });
-for (const input of [ui.target, ui.runShare, ui.runFade]) input.addEventListener("input", updatePlan);
-ui.weightList.addEventListener("input", updatePlan);
 
 buildWeightRows();
+for (const input of settingInputs()) {
+  input.addEventListener("input", () => {
+    following.delete(input);
+    updatePlan();
+  });
+}
+resetSettings();
 applyTexts();

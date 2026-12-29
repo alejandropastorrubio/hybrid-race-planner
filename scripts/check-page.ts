@@ -257,6 +257,9 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
       const shown = await page.evaluate<string>("document.getElementById('splits').innerText");
       for (const text of texts) if (!shown.includes(text)) problems.push(`in ${language}, the page does not say "${text}"`);
     }
+    const basis = () => page.evaluate<string>("document.getElementById('plan-basis').dataset.i18n");
+    const found = await page.evaluate<boolean>("[...document.querySelectorAll('#split-list input')].every((e) => e.value !== '')");
+    if ((await basis()) !== (found ? "planFromRace" : "planEqual")) problems.push(`the page explains the plan with ${await basis()}`);
     if (test.byHand) {
       const before = await page.evaluate<string[]>("[...document.querySelectorAll('#split-list input')].map((e) => e.value)");
       // Without the times there is no card, only a message on the first empty one.
@@ -271,6 +274,17 @@ async function checkCase(port: number, origin: string, test: Case): Promise<stri
       const target = await page.evaluate<string>("document.getElementById('target').value");
       if (target !== "1:12:00") problems.push(`target ${target} instead of 1:12:00`);
     }
+    // With the finish time of the race as the target, each station gets its own time back.
+    if ((await basis()) !== "planFromRace") problems.push(`with 16 times, the page explains the plan with ${await basis()}`);
+    await page.evaluate(typeInto("#target", await page.evaluate<string>("document.getElementById('finish').value")));
+    const stations = await page.evaluate<{ times: string; targets: string }>(
+      `(() => {
+        const times = [...document.querySelectorAll("#split-list input")].filter((_, i) => i % 2 === 1).map((e) => e.value);
+        const targets = [...document.querySelectorAll("#target-rows td:last-child")].map((e) => e.textContent);
+        return { times: times.join(" "), targets: targets.join(" ") };
+      })()`,
+    );
+    if (stations.times !== stations.targets) problems.push(`stations of ${stations.times} get the targets ${stations.targets}`);
     // The targets on the page add up to the target time, and follow it.
     for (const [typed, seconds] of [["1:10:07", 4207], ["1:15:00", 4500]] as const) {
       await page.evaluate(typeInto("#target", typed));
@@ -386,6 +400,41 @@ async function checkExample(port: number, origin: string): Promise<string[]> {
   await setFile(page, own);
   await page.waitFor("!document.getElementById('splits').hidden", "the file without a connection");
   if ((await page.evaluate<string>("document.getElementById('file-error').textContent")) !== "") problems.push("the error stays after loading a file");
+  page.close();
+  return problems;
+}
+
+/**
+ * The settings of the plan follow the times of the race. One that the user
+ * types stays as it is until another race is loaded.
+ */
+async function checkSettings(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const value = (id: string) => page.evaluate<string>(`document.getElementById("${id}").value`);
+  const load = async (file: string) => {
+    await setFile(page, join(fixtures, file));
+    await page.waitFor(
+      `document.getElementById("file-name").textContent === "${basename(file)}" && document.getElementById("file-status").textContent !== ""`,
+      file,
+    );
+  };
+  await load("synthetic/race-fast.laps.tcx");
+  const first = [await value("run-share"), await value("weight-3"), await value("weight-5")];
+  if (first.includes("50") || first.includes("1")) problems.push(`the plan starts with equal parts: ${first.join(", ")}`);
+
+  await page.evaluate(typeInto("#weight-3", "2.5"));
+  // The ninth row is run 5 and the tenth is station 5.
+  await page.evaluate(typeInto("#split-9", "9:00"));
+  if ((await value("weight-3")) !== "2.5") problems.push(`correcting a time changes a weight typed by the user to ${await value("weight-3")}`);
+  if ((await value("weight-5")) === first[2]) problems.push("correcting the time of station 5 does not change its weight");
+  if ((await value("run-share")) === first[0]) problems.push("correcting a time does not change the part for the runs");
+
+  await load("synthetic/race-steady.laps.tcx");
+  if ((await value("weight-3")) === "2.5") problems.push("another race keeps the weight typed for the first one");
+  await load("synthetic/race-fast.laps.tcx");
+  const again = [await value("run-share"), await value("weight-3"), await value("weight-5")];
+  if (again.join() !== first.join()) problems.push(`the same file gives ${again.join(", ")} instead of ${first.join(", ")}`);
   page.close();
   return problems;
 }
@@ -530,6 +579,7 @@ try {
   } else {
     for (const test of CASES) report(`${test.file} -> ${test.expect}`, await checkCase(chrome.port, origin, test));
     report("one tap on the invented race, then a file", await checkExample(chrome.port, origin));
+    report("the plan follows the race, and what the user types stays", await checkSettings(chrome.port, origin));
     report("from a file to the card with the keyboard only", await checkKeyboard(chrome.port, origin));
     console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
   }

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { type Cdp, openPage, serve, served, setFile, startChrome, typeInto } from "./browser.ts";
+import { type Cdp, openPage, serve, served, setFile, startChrome, typeInto, uncaught } from "./browser.ts";
 import { checkOffline } from "./check-offline.ts";
 
 const { values: options } = parseArgs({
@@ -196,6 +196,31 @@ async function requestProblems(page: Cdp, origin: string, loaded: number, allowe
     problems.push(`request blocked by the content security policy: ${blocked}`);
   }
   return problems;
+}
+
+/** What the content security policy may allow: the site itself, what the page makes in memory, and styles in the page. */
+const OWN_SOURCES = ["'self'", "'none'", "'unsafe-inline'", "blob:", "data:"];
+
+/**
+ * The page cannot reach another site even if its code tries: its policy names
+ * no other place, and Chrome applies it. The address for the attempt is a port
+ * of this machine where nobody listens.
+ */
+async function checkPolicy(port: number, origin: string): Promise<string[]> {
+  const page = await openPage(port, origin);
+  const policy = await page.evaluate<string>("document.querySelector('meta[http-equiv=\"Content-Security-Policy\" i]')?.content ?? ''");
+  const blocked = await page.evaluate<string[]>(`(async () => {
+    const other = "https://127.0.0.1:9/";
+    await fetch(other).catch(() => {});
+    await new Promise((done) => { const image = new Image(); image.onload = image.onerror = done; image.src = other + "a.png"; });
+    return window.__blocked;
+  })()`);
+  page.close();
+  const sources = policy.split(";").flatMap((directive) => directive.trim().split(/\s+/).slice(1));
+  return [
+    ...sources.filter((source) => !OWN_SOURCES.includes(source)).map((source) => `the content security policy allows ${source}`),
+    ...["connect-src", "img-src"].filter((rule) => !blocked.some((line) => line.endsWith(`(${rule})`))).map((rule) => `the content security policy lets a request out: ${rule}`),
+  ];
 }
 
 const EXAMPLE_NOTE = {
@@ -507,9 +532,29 @@ async function glanceProblems(page: Cdp): Promise<string[]> {
   const first = await read();
   check("on loading", first);
   if (first.old || first.lines === 0) problems.push("the invented race has no heart rate line");
-  if (!/^Heart rate: \d+ on average, \d+ at most$/.test(first.pulse)) problems.push(`the text of the heart rate is "${first.pulse}"`);
+  if (!/^Heart rate: \d+ bpm on average, \d+ at most$/.test(first.pulse)) problems.push(`the text of the heart rate is "${first.pulse}"`);
   if (!/^The race to scale\. Runs with the transition: 38:10, 58% of the time\. Stations: 27:44\. Longest run: Run 8, 4:57\. Longest station: Wall balls, 4:41\.$/.test(first.label))
     problems.push(`the text of the picture is "${first.label}"`);
+  // The race takes 1:05:54, so minute 60 is close to the end. 320 pixels are the narrowest phones.
+  for (const width of [320, 375, 1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 812, deviceScaleFactor: 2, mobile: width < 600 });
+    const labels = await page.evaluate<Array<{ text: string; left: number; right: number }>>(`(() => {
+      const picture = document.querySelector("#glance [role=img]").getBoundingClientRect();
+      return [...document.querySelectorAll("#glance .tick")].map((e) => {
+        const box = e.getBoundingClientRect();
+        return { text: e.textContent, left: box.left - picture.left, right: picture.right - box.right };
+      });
+    })()`);
+    const shown = labels.map(({ text }) => text).join(", ");
+    if (shown !== "0, 15 min, 30 min, 45 min, 60 min") problems.push(`at ${width} px, the minutes under the bar are ${shown}`);
+    const picture = await page.evaluate<number>("document.querySelector('#glance [role=img]').getBoundingClientRect().width");
+    labels.forEach(({ text, left, right }, i) => {
+      if (left < -1 || right < -1) problems.push(`at ${width} px, "${text}" is cut`);
+      const next = labels[i + 1];
+      if (next && next.left < picture - right + 2) problems.push(`at ${width} px, "${text}" touches "${next.text}"`);
+    });
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
   const before = await page.evaluate<string>("document.getElementById('split-3').value");
   await page.evaluate(typeInto("#split-3", "7:"));
   if (!(await read()).old) problems.push("a half-typed time leaves the picture as if it were right");
@@ -643,7 +688,8 @@ async function checkLook(port: number, origin: string): Promise<string[]> {
   await page.evaluate(typeInto("#split-1", "9:00"));
   await page.waitFor(`!document.getElementById("card").inert && !document.getElementById("card").hidden && document.getElementById("card-image").src !== ${JSON.stringify(first)}`, "the card to follow the times");
   const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
-  if (!alt.includes("Finish time 1:10:48")) problems.push(`after a correction the text of the card is "${alt}"`);
+  const target = await page.evaluate<string>("document.getElementById('target').value");
+  if (!alt.includes("Finish time 1:10:48") || !alt.includes(` the target (${target}).`)) problems.push(`after a correction the text of the card is "${alt}"`);
 
   await phone();
   await inBothThemes("race-375");
@@ -757,6 +803,7 @@ try {
     // By far the slowest, so it starts first and the others run next to it.
     ["without a connection, and with a new version", () => checkOffline(chrome.port)],
     ...CASES.map((test): [string, () => Promise<string[]>] => [`${test.file} -> ${test.expect}`, () => checkCase(chrome.port, origin, test)]),
+    ["nothing reaches another site", () => checkPolicy(chrome.port, origin)],
     ["one tap on the invented race, then a file", () => checkExample(chrome.port, origin)],
     ["a load that fails leaves the race alone", () => checkFailedLoads(chrome.port, origin)],
     ["the plan follows the race, and what the user types stays", () => checkSettings(chrome.port, origin)],
@@ -765,17 +812,20 @@ try {
     ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
     ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
   ];
+  // All of them take under half a minute. If Chrome freezes, say which ones did not finish.
+  const tooLate = sleep(90_000).then(() => ["not finished after 90 seconds"]);
   // Four at a time. A check that breaks is reported like one that fails, and the rest go on.
   const results = checks.map(() => [] as string[]);
   let next = 0;
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let i = next++; i < checks.length; i = next++) {
-        results[i] = await checks[i]![1]().catch((error: unknown) => [String(error)]);
+        results[i] = await Promise.race([checks[i]![1]().catch((error: unknown) => [String(error)]), tooLate]);
       }
     }),
   );
   checks.forEach(([what], i) => report(what, results[i]!));
+  report("no page had an error that nobody caught", [...new Set(uncaught)]);
   console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
 } finally {
   chrome.stop();

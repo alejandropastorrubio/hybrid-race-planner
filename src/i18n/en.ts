@@ -55,7 +55,7 @@ export const en = {
     "Each run goes from the start line, or from leaving a station, to entering the next station, so it includes the walk through the transition area. Your 1 km time is shorter.",
   glanceAlt:
     "The race to scale. Runs with the transition: {runs}, {runShare}% of the time. Stations: {stations}. Longest run: {run}, {runTime}. Longest station: {station}, {stationTime}.",
-  glancePulse: "Heart rate: {average} on average, {highest} at most",
+  glancePulse: "Heart rate: {average} bpm on average, {highest} at most",
   editSplits: "Correct the splits",
   segmentRun: "Run {n}",
   segmentStation: "Station {n}",
@@ -104,7 +104,7 @@ export const en = {
   errorPlanTooLong: "This plan gives one segment an hour or more. Use a shorter target or more even times for the stations.",
   stationWeights: "Time of each station compared with the others",
   cardTitle: "Debrief card",
-  cardAlt: "Card with the 16 times. Finish time {finish}, {difference}. Strongest: {strongest}. Weakest: {weakest}.",
+  cardAlt: "Card with the 16 times. Finish time {finish}, {difference} ({target}). Strongest: {strongest}. Weakest: {weakest}.",
   exampleCard: "Invented race",
   legendRuns: "Runs",
   legendStations: "Stations 1–8",

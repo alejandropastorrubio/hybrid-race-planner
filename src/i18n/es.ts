@@ -17,6 +17,8 @@ export const es: Record<MessageKey, string> = {
   exampleNote: "Esta carrera es inventada: nadie la ha corrido. Carga tu archivo para sustituirla.",
   errorUnknownFormat: "Este tipo de archivo no es compatible. Usa FIT, TCX o GPX.",
   errorExample: "No se ha podido cargar la carrera inventada. Comprueba la conexión y vuelve a probar.",
+  errorFileOpen: "No se ha podido abrir este archivo. Si está en la nube, descárgalo en este dispositivo y vuelve a elegirlo.",
+  raceKept: "La carrera de abajo no ha cambiado.",
   errorFileEmpty: "Este archivo está vacío.",
   errorFileFormat: "Este archivo no es un {format} válido. Comprueba que has elegido el correcto.",
   errorFileDamaged: "Este archivo {format} está dañado. Vuelve a exportarlo desde la aplicación del reloj.",

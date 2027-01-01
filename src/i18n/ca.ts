@@ -17,6 +17,8 @@ export const ca: Record<MessageKey, string> = {
   exampleNote: "Aquesta cursa és inventada: no l'ha corregut ningú. Carrega el teu fitxer per substituir-la.",
   errorUnknownFormat: "Aquest tipus de fitxer no és compatible. Fes servir FIT, TCX o GPX.",
   errorExample: "No s'ha pogut carregar la cursa inventada. Comprova la connexió i torna-ho a provar.",
+  errorFileOpen: "No s'ha pogut obrir aquest fitxer. Si és al núvol, baixa'l en aquest dispositiu i torna'l a triar.",
+  raceKept: "La cursa de sota no ha canviat.",
   errorFileEmpty: "Aquest fitxer és buit.",
   errorFileFormat: "Aquest fitxer no és un {format} vàlid. Comprova que has triat el correcte.",
   errorFileDamaged: "Aquest fitxer {format} està malmès. Torna'l a exportar des de l'aplicació del rellotge.",

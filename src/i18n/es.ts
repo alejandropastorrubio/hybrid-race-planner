@@ -57,7 +57,7 @@ export const es: Record<MessageKey, string> = {
     "Cada carrera va desde la salida, o desde que dejas una estación, hasta que entras en la siguiente, así que incluye el paso por la zona de transición. Tu tiempo en 1 km es menor.",
   glanceAlt:
     "La carrera a escala. Carreras con la transición: {runs}, el {runShare} % del tiempo. Estaciones: {stations}. Carrera más larga: {run}, {runTime}. Estación más larga: {station}, {stationTime}.",
-  glancePulse: "Pulso: {average} de media, {highest} como máximo",
+  glancePulse: "Pulso: {average} ppm de media, {highest} como máximo",
   editSplits: "Corrige los parciales",
   segmentRun: "Carrera {n}",
   segmentStation: "Estación {n}",
@@ -106,7 +106,7 @@ export const es: Record<MessageKey, string> = {
   errorPlanTooLong: "Este plan da una hora o más a un segmento. Usa un objetivo más corto o tiempos más parecidos para las estaciones.",
   stationWeights: "Tiempo de cada estación comparado con las demás",
   cardTitle: "Tarjeta de resumen",
-  cardAlt: "Tarjeta con los 16 tiempos. Tiempo final {finish}, {difference}. Mejor: {strongest}. Peor: {weakest}.",
+  cardAlt: "Tarjeta con los 16 tiempos. Tiempo final {finish}, {difference} ({target}). Mejor: {strongest}. Peor: {weakest}.",
   exampleCard: "Carrera inventada",
   legendRuns: "Carreras",
   legendStations: "Estaciones 1–8",

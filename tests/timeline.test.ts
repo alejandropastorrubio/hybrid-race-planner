@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { drawTimeline, timeline, timelineFacts, type HeartRateSample, type TimelineCanvas } from "../src/timeline";
+import { drawTimeline, tickLabels, timeline, timelineFacts, type HeartRateSample, type TimelineCanvas } from "../src/timeline";
 import { parseTcx } from "../src/parsers/tcx";
 import { raceOrder } from "../src/types";
 
@@ -114,6 +114,37 @@ it("says in numbers what the picture shows", () => {
   expect(facts.stationSeconds).toBe(TOTAL - 2400);
   expect(facts.longestRun.index).toBe(1);
   expect(facts.longestStation).toMatchObject({ index: 4, seconds: 270 });
+});
+
+describe("tickLabels", () => {
+  const labels = (total: number) => tickLabels(timeline(raceOrder().map(() => total / 16))!.ticks);
+
+  it("writes minute 60 of a race of 1:05:54 under its place", () => {
+    expect(labels(3954).map(({ text }) => text)).toEqual(["0", "15 min", "30 min", "45 min", "60 min"]);
+    expect(labels(3954).at(-1)!.anchor).toBe("middle");
+    expect(labels(3954).at(-1)!.at).toBeCloseTo(3600 / 3954, 10);
+  });
+
+  it("writes one too close to the finish against the end", () => {
+    expect(labels(3800).at(-1)).toMatchObject({ text: "60 min", anchor: "end" });
+  });
+
+  it("leaves out one that would touch the label before it", () => {
+    expect(labels(3630).map(({ text }) => text)).toEqual(["0", "15 min", "30 min", "45 min"]);
+  });
+
+  it("leaves out at most the last one, near the finish, in any race of up to four hours", () => {
+    for (let total = 600; total <= 4 * 3600; total += 7) {
+      const { ticks } = timeline(raceOrder().map(() => total / 16))!;
+      const list = tickLabels(ticks);
+      expect(ticks.length - list.length, `${total} s`).toBeLessThanOrEqual(1);
+      expect(list[0]).toEqual({ text: "0", at: 0, anchor: "start" });
+      if (list.length < ticks.length) {
+        expect(ticks.at(-1)!.at, `${total} s`).toBeGreaterThan(0.9);
+        expect(list.at(-1)!.at, `${total} s`).toBe(ticks.at(-2)!.at);
+      }
+    }
+  });
 });
 
 describe("drawTimeline", () => {

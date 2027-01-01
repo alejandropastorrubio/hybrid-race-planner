@@ -41,8 +41,11 @@ describe("what a run piece holds", () => {
 });
 
 describe("the page and the card", () => {
-  it.each([["en", "heart rate"], ["es", "pulso"], ["ca", "pols"]] as const)("in %s, both say %j", (language, word) => {
-    for (const key of ["glancePulse", "legendPulse"] as const) expect(MESSAGES[language][key].toLowerCase(), key).toContain(word);
+  it.each([["en", "heart rate", "bpm"], ["es", "pulso", "ppm"], ["ca", "pols", "ppm"]] as const)("in %s, both say %j, in %s", (language, word, unit) => {
+    for (const key of ["glancePulse", "legendPulse"] as const) {
+      expect(MESSAGES[language][key].toLowerCase(), key).toContain(word);
+      expect(MESSAGES[language][key], key).toContain(`{average} ${unit}`);
+    }
   });
 });
 

@@ -633,6 +633,7 @@ function showCard(seconds: number[], plan: Plan): void {
   ui.cardImage.alt = t(state.language, "cardAlt", {
     finish: formatDuration(model.finishSeconds),
     difference: differenceText(state.language, model.diffSeconds),
+    target: formatDuration(model.plannedSeconds),
     strongest: nameOf(model.strongest),
     weakest: nameOf(model.weakest),
   });

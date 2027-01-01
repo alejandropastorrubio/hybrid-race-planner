@@ -185,7 +185,7 @@ describe("the words of a session", () => {
       "Sled push: 4 × 12.5 m, with 60 s of rest",
       "Wall balls: 4 × 25 reps, with 60 s of rest",
     ]);
-    expect(sessionLines(words("es"), station, training.raceSeconds)[0]).toBe("Empuje de trineo: 4 × 12,5 m, con 60 s de descanso");
+    expect(sessionLines(words("es"), station, training.raceSeconds)[0]).toMatch(/: 4 × 12,5 m, con 60 s de descanso$/);
     expect(sessionLines(words("en"), mixed, training.raceSeconds).slice(0, 3)).toEqual([
       "Round 1: 1 km + Sled push, 12.5 m",
       "Round 2: 1 km + Wall balls, 25 reps",

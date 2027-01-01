@@ -168,7 +168,27 @@ From the review of 27 December 2026 (`docs/decisions/2026-12-27-front-of-the-pro
 
 ## Training from the race
 
-Alejandro's idea of 1 January 2027: the page should be useful between races too. It finds what was weak, if possible against the other athletes, and turns it into a short plan. `docs/training.md` says how it works. These items were built with Alejandro outside a scheduled run, and no second worker has checked them.
+Alejandro's idea of 1 January 2027: the page should be useful between races too, on any training day. It finds what was weak, if possible against the other athletes, and turns it into a short plan. `docs/training.md` says how it works and what supports it. H48 and H49 were built with Alejandro outside a scheduled run, so no second worker has checked them: H50 comes first.
+
+**Order.** The items on one line can be built at the same time.
+
+1. H50.
+2. H52, H53 and H57.
+3. H54 and H58.
+4. H55 and H56. H56 also waits for the comparison with an earlier race (H41).
+5. H60, then H61.
+
+H59 waits for an answer from Alejandro and can go in at any point after H50.
+
+**How to share the files.** Each item has a new file for its logic and its part of the page. `index.html`, `src/training-view.ts`, the texts and the checks are shared: claim them only for the minutes that the wiring takes.
+
+**Limits for all of them.**
+
+- No times or places of other athletes, from any website or data set. The only numbers are the ones that the user loads, types or pastes.
+- No server, no account and no message sent. What the user does stays on the device.
+- A plan that somebody has started survives every new version. If the saved format changes, the page reads the old one, and a test holds a plan saved by each earlier version.
+- The amounts, the rests and the tips change only with an answer to H51 or a decision file. A rule may make a plan easier by itself, never harder.
+- `docs/training.md` stays true: what has a source, what is our own choice and what nobody has tried.
 
 - [x] **H48. A training plan of 4 weeks.** Up to 3 weak points, 2 to 4 sessions a week, tips, and what to do without the equipment. The browser remembers the plan and what is done.
   Needs: H30, H31. Files: `src/training.ts`, `src/training-text.ts`, `src/training-view.ts`, `index.html`, `src/main.ts`, `src/style.css`, `src/i18n/`, `tests/training.test.ts`, `scripts/check-page.ts`.
@@ -176,17 +196,47 @@ Alejandro's idea of 1 January 2027: the page should be useful between races too.
 - [x] **H49. Your place among the others.** The user types their place in each station and the number of athletes, and the page marks the two points where most of the others were faster. No result of anybody else is fetched or stored.
   Needs: H48. Files: the same.
   Done when: a place gives the share of the others who were faster, and the page says so when a place cannot be right.
-- [ ] **H50. A second check of the plan.** A worker who did not write H48 and H49 tries to break them: odd choices of weak points, a plan saved by another version, a phone at 320 pixels and a screen reader's text.
-  Needs: H48, H49. Files: `src/training.ts`, `src/training-view.ts`, `tests/training.test.ts`, `scripts/check-page.ts`.
-  Done when: the journal says what was tried, and what broke has a test.
+- [ ] **H50. A second check of the plan, and room for the rest.** First, a worker tries to break H48 and H49: odd choices of weak points, a saved plan that is damaged, two tabs open at once, a phone at 320 pixels, the keyboard alone and the text of a screen reader. Then the same worker moves the training texts out of the three language files and `checkTraining` out of `scripts/check-page.ts`, each into files of their own, so that the next items do not collide.
+  Needs: H48, H49. Files: `src/training.ts`, `src/training-view.ts`, `src/i18n/`, `scripts/check-page.ts`, `tests/training.test.ts`, and the new files.
+  Done when: the journal says what was tried, what broke has a test, and the tests and page checks pass after the move without a change in what they check.
+- [ ] **H52. Follow a session on the phone.** From the next session, a button opens it step by step: the current exercise in large letters, one tap after each set, and a countdown for the rest. The screen stays on where the browser allows it. This is what makes the page something to use in the gym.
+  Needs: H50. Files: a new `src/training-live.ts` and its test.
+  Done when: in the browser check, a session goes from its first set to "done" at 320 pixels with buttons at least 44 pixels high. The countdown is right after the phone was locked, because it reads the clock and does not count ticks. Closing the page halfway and coming back goes on from the same set. Without the wake lock everything else works.
+- [ ] **H53. The plan does not get lost.** A plan lasts four weeks and lives only in the browser. Safari deletes what a site stored after seven days of use without a visit to it, and sites on the home screen count their own days (read in search excerpts: check it in WebKit's own text and cite it). Ask the browser to keep the data, tell the user about the home screen where it helps, and let them save the plan as a file and load it again, also on another phone.
+  Needs: H50. Files: a new `src/training-backup.ts` and its test.
+  Done when: a plan saved as a file and loaded in a clean browser is the same plan, a damaged file says so and leaves the plan alone, and the page promises no more than the browsers do.
+- [ ] **H54. What you did, not only a tick.** After a session, the user can say if it was easy, right or hard, in one tap. After a timed station, they can type the time, and the page shows it next to the time of the race, with the reminder that the legs were fresh.
+  Needs: H50, H52. Files: `src/training.ts`, a new `src/training-log.ts` and its test.
+  Done when: both can be skipped, a plan saved before this item opens with all its ticks, and the difference with the race is right in the three languages.
+- [ ] **H55. A week that was too hard is not followed by a harder one.** If most sessions of a week were hard, the next week repeats its amounts instead of growing. The page says what it changed and why, and the user can undo it. Nothing ever goes above the table of `docs/training.md`.
+  Needs: H54. Files: a new `src/training-adapt.ts` and its test, `docs/training.md`.
+  Done when: a test goes through every combination of answers and no week asks for more than the table does, and a plan without answers does not change.
+- [ ] **H56. Weak points from an earlier race.** With two races of the user on the page, the form marks the stations that got slower or improved least, as a share of their earlier time. Places still come first, because they compare with other people. After a plan, the same numbers show what changed in the points that were trained. Until then, "Load your next race to see what has changed" says more than the page does.
+  Needs: H50, H41. Files: a new `src/training-compare.ts` and its test, `docs/training.md`.
+  Done when: two invented races with a known change give the right points, the page says that two races can differ in floor, weights and crowd, and it never claims that the plan caused the change.
+- [ ] **H57. The sessions in the calendar.** The user chooses the days of the week and the first day, and gets a calendar file (ICS) with one event for each session and what to do in it. No account and no connection to any calendar.
+  Needs: H50. Files: a new `src/training-calendar.ts` and its test.
+  Done when: the file follows RFC 5545 (line ends, folded lines, escaped commas, accents), a test reads it back with the right days across a change of the clock, and hard sessions are not on consecutive days when the chosen days allow it. Opening it on a real phone is part of H26.
+- [ ] **H58. A plan without a race file.** The training section works without a race, but it is at the bottom of the page and nobody is told. Show the way from the first screen.
+  Needs: H45, H47, H50. Files: `index.html`, `src/style.css`, `scripts/check-page.ts`.
+  Done when: one tap on the first screen of a phone goes to the form, and the example card is still in sight there in the three languages (it had 61 pixels to spare).
+- [ ] **H60. After the four weeks.** A finished plan offers the next one, with the points marked from the newest numbers. The page keeps the finished plans, with their dates and timed stations, in a short list.
+  Needs: H54, H56. Files: a new `src/training-history.ts` and its test.
+  Done when: three plans one after another can be read back, each can be deleted, and a saved file (H53) holds them too.
+- [ ] **H61. Show the training to a new reader.** The first screen, the README and its pictures talk about the race only.
+  Needs: H52, H58. Files: `README.md`, `docs/images/`, `scripts/draw-images.ts`, `index.html`, the texts.
+  Done when: a reader who has not seen the project can say from the first screen of the README that it also makes a training plan, and the README stays under 80 lines.
 
 ## Needs Alejandro
 
-- [ ] **H51. The plan, read by somebody who trains.** Needs Alejandro: read the sessions and the tips, ask a coach if possible, and say what is too much, too little or wrong. Also say whether the results of a race show the place in each station: the sources found on the web do not agree.
+- [ ] **H51. The plan, read by somebody who trains.** Needs Alejandro: read the sessions and the tips, ask a coach if possible, and say what is too much, too little or wrong. H52 to H57 do not wait for it.
+- [ ] **H59. Paste your results instead of typing them.** Needs Alejandro: say whether the results of a race show the place in each station, because the sources on the web do not agree. If they do, copy the text of your own page, change every name and number, and leave that invented text in a decision file. Typing up to nine places is a lot on a phone. With the shape of the text, the page could read the places from what the user copies and pastes, with nothing fetched.
+  Needs: H50. Files: a new `src/training-paste.ts` and its test.
+  Done when: the invented text fills the places in the three languages, a text with something missing fills what it can and says what it could not read, and the pasted text is not kept.
 - [ ] **H41. What to compare the stations with.** Needs Alejandro: a decision. The plan starts from the proportions of the same race, so by default every station is ahead or behind by about the same share of its time, and the card can only single out a run. An earlier race of the user would be a real reference: the page could load a second file and compare the two, with nothing leaving the device. Is that the next step, or is there a better reference? Since H49 the training plan can use the user's place in each station, but the card does not.
 - [ ] **H42. The names of the stations.** Needs Alejandro: compare the table of `docs/stations.md` with the rulebook linked there, add the page number, and read the Spanish and Catalan names.
 
-- [ ] **H26. The page on a real phone.** Needs Alejandro: load the real HIIT file in this version, on the phone, and say whether the times come out right or how far off they are, and whether the times that the page says to check are the wrong ones. Also press "Share it", add the page to the home screen and open it in flight mode. If possible, also try it in Safari and with VoiceOver or TalkBack. Everything so far was tested on synthetic files in Chrome on Linux.
+- [ ] **H26. The page on a real phone.** Needs Alejandro: load the real HIIT file in this version, on the phone, and say whether the times come out right or how far off they are, and whether the times that the page says to check are the wrong ones. Also press "Share it", add the page to the home screen and open it in flight mode. If possible, also try it in Safari and with VoiceOver or TalkBack. Also make a training plan and come back another day: is the next session there, and is it useful in the gym? Everything so far was tested on synthetic files in Chrome on Linux.
 
 - [x] **H14. A real file.** Garmin Forerunner, original FIT export. Alejandro tested it on his computer and compared it with the real times by hand. What it showed became H21 to H24.
 - [x] **H15. The page online.** `.github/workflows/pages.yml` builds `main` and publishes it at <https://alejandropastorrubio.github.io/hybrid-race-planner/>.

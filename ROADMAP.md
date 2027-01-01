@@ -127,7 +127,7 @@ Small items found while peers checked each other's work.
 - [x] **H44. The page says the same as the card.** The card names the target time and gives the heart rate its unit. Its text for a screen reader and the page do not, and the bar on the page leaves out the last minute label of a race of 66 minutes.
   Needs: H39, H40, H43. Files: `src/main.ts`, `src/timeline.ts`, `src/i18n/`, `scripts/check-page.ts`.
   Done when: both say the same in the three languages, and the labels fit at 320 pixels.
-- [x] **H46. Long times on the card.** The table of the card cuts times of 10 minutes or more when the phone's font is wide, and some from 20 minutes with any font. A slow station of 10 minutes is a real case.
+- [x] **H46. Long times on the card.** The table of the card cuts times of 10 minutes or more when the phone's font is wide, and some from 20 minutes with Inter too. A slow station of 10 minutes is a real case.
   Needs: H40. Files: `src/card.ts`, `tests/card.test.ts`, `docs/images/`, `public/preview.png`.
   Done when: no time or difference of a segment under an hour is cut or overlaps, in the three languages and with a wide font, and no text on the card is smaller than 36 pixels.
 - [ ] **H45. A file without a race.** A file that can be read but holds no race, such as a short walk, replaces a race that the user had corrected with 16 empty times. H39 only covers files that cannot be read.

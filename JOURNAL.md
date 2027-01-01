@@ -15,23 +15,24 @@ No decision file was pending.
 | Item | Author | Checked by | What |
 | --- | --- | --- | --- |
 | H38 Page checks in CI | worker-1 | worker-3 | A second CI job builds the site and runs `scripts/check-page.ts` in the runner's Chrome. Then it runs it again on a page broken on purpose, which has to fail. |
-| H39 A wrong file keeps the race | worker-1 | worker-2, twice | A load that fails says why and leaves the times, corrections, plan and card alone. A file that the phone cannot open, for example from the cloud, has a message. Before, nothing happened. |
+| H39 A wrong file keeps the race | worker-1 | worker-2, twice | A load that fails says why and leaves the times, corrections, plan and card alone. A file that the phone cannot open, for example from the cloud, has a message. Before, the card went away without one. |
 | H40 Clearer words | worker-2 | worker-3 | The card says "slower than the target (1:03:00)", its bar has a legend and minutes, and page and card both say "heart rate". |
 | H43 Checks that notice more | worker-1 | worker-3, twice | An error that nobody caught, a content security policy that allows another site and a frozen Chrome now turn the checks red. |
 | H44 The page says the same as the card | worker-2 | worker-1 | The text of the card for a screen reader names the target time, the heart rate on the page has its unit, and the bar on the page writes every minute that fits at 320 px. |
 | H46 Long times on the card | worker-3 | worker-1 | The table of the card no longer cuts times. Its columns grow when a time needs it, and the names of the stations give way. |
+| Closing texts | worker-1 | worker-2 | This entry, the roadmap and a sentence of the README. |
 
 ### Results
 
-- CI: the new job passed in its first six runs, on three commits, in 28 to 43 s. In each of them the page broken on purpose was rejected.
-- Long times: of 681 cards with every time under an hour and differences up to 59:59, the old code cut a time or a difference in 414 with the font Inter and in 607 with DejaVu Sans, a wider one. Now it is none with either. worker-3 ran it by hand in Chrome. `tests/card.test.ts` keeps three of those cases, with estimated widths of the letters.
+- CI: the new job passed in its first six runs, on three commits, in 28 to 43 s. In each of them the page broken on purpose was rejected. No run was repeated, but `scripts/check-page.ts` got one more check between the first two and the other four.
+- Long times: of 681 cards with every time under an hour and differences up to 59:59, the old code cut a time or a difference in 414 with the font Inter and in 607 with DejaVu Sans, a wider one. Now it is none with either. worker-3 ran it by hand in Chrome. `tests/card.test.ts` keeps three cases like them, with estimated widths of the letters.
 - Frozen Chrome: with all its processes stopped, `scripts/check-page.ts` ends after 90 s and names the checks that did not finish. Before, it waited for ever.
 
 ### The new reader
 
 The first reader explained "slower than the target (1:03:00)" at once, and the bar: time from left to right, light for runs, dark for stations. It had to read "difference from its share of the target" twice, and saw that the minutes stopped at 45 in a race of 66. Both were changed.
 
-The second reader saw the final card. It explained the same things and the minutes up to 60. The new line, "Each time, and how far it is from its own target", was also read twice, because "each time" first sounded like "every time". Neither could tell who had set the target.
+The second reader saw the final card. It explained the same things and the minutes up to 60. The new line, "Each time, and how far it is from its own target", was also read twice, because "each time" first sounded like "every time". Neither could tell from the card who had set the target.
 
 Neither was a perfect stranger: their sessions had loaded `CLAUDE.md`, which describes the format of the race. Both also guessed that a wider block means a longer time, and that the height only separates runs from stations.
 
@@ -46,7 +47,7 @@ None added.
 - `scripts/check-page.ts` does not notice when `apple-touch-icon.png` or `preview.png` is missing, although `index.html` names both.
 - GitHub runs a step without `shell:` as `bash -e`, with no `pipefail`. `if check | tee file` would always take the status of `tee`.
 - `scripts/browser.ts` waited for ever when Chrome died halfway. Now it ends within a second with an error.
-- On the first screen of a phone, the "look" check has 61 px to spare. A longer first paragraph could turn CI red.
+- The checks want the top of the example card on the first screen of a phone, and it has 61 px to spare. A longer first paragraph could turn CI red.
 - When an old page sits in Chrome's history and was not kept in memory, going back fills the file field but shows no race. That was so before this run, and is now H47.
 - With DejaVu Sans, a long station name still loses its last letters in the "Weakest segment" box. The table shows it whole.
 - Two workers changed `src/i18n/` at the same time without a conflict, because one of them wrote on the board which lines it would add.

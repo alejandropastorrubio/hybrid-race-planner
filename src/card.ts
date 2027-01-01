@@ -1,5 +1,5 @@
 // Debrief card: an image to share after a race, with the 16 splits, the
-// strongest and weakest segments and the difference from the plan.
+// strongest and weakest segments and the difference from the target.
 //
 // `cardModel` does the arithmetic and is plain data, so it is easy to test.
 // `drawCard` paints a model on a canvas. It uses only a few drawing calls,
@@ -139,12 +139,12 @@ export function segmentLabel(
   return stations[row.index - 1] ?? t(language, "segmentStation", { n: row.index });
 }
 
-/** "0:54 behind the plan", in words. */
+/** "0:54 slower than the target", in words. */
 export function differenceText(language: Language, diffSeconds: number): string {
   const rounded = Math.round(diffSeconds);
-  if (rounded === 0) return t(language, "onPlan");
+  if (rounded === 0) return t(language, "onTarget");
   const time = formatDuration(rounded);
-  return t(language, rounded < 0 ? "aheadOfPlan" : "behindPlan", { time });
+  return t(language, rounded < 0 ? "fasterThanTarget" : "slowerThanTarget", { time });
 }
 
 /** The few canvas calls the card uses. A CanvasRenderingContext2D has them all. */
@@ -179,6 +179,8 @@ const STATIONS_LEFT = MARGIN + RUNS + 40;
 const DIFF = 123;
 const TIME = 103;
 const CELL_GAP = 8;
+/** A sample of the legend and the space before its name. */
+const LEGEND_SAMPLE = 38;
 
 function diffColour(seconds: number): string {
   const rounded = Math.round(seconds);
@@ -228,6 +230,45 @@ function wrap(ctx: CardCanvas, value: string, weight: number, maxWidth: number):
   return lines;
 }
 
+/** What the parts of the bar mean: a sample of each one, in its colour and shape, and its name. */
+function drawLegend(ctx: CardCanvas, { heartRate }: Timeline, language: Language, y: number): void {
+  // Like the bar, the blocks stand on a line and a run is lower. The heart rate goes through the middle of the text.
+  const entries: Array<{ name: string; colour: string; top: number; height: number }> = [
+    { name: t(language, "legendRuns"), colour: CARD_COLOURS.run, top: y - 18, height: 18 },
+    { name: t(language, "legendStations"), colour: CARD_COLOURS.ahead, top: y - 30, height: 30 },
+  ];
+  // Readings too far apart give an average but no line.
+  if (heartRate && heartRate.lines.length > 0) {
+    entries.push({ name: t(language, "legendPulse", { average: heartRate.average }), colour: CARD_COLOURS.ink, top: y - 15, height: 5 });
+  }
+  ctx.font = `400 ${MIN_FONT_PX}px ${FONT_FAMILY}`;
+  const widths = entries.map(({ name }) => LEGEND_SAMPLE + ctx.measureText(name).width);
+  const gap = Math.min(44, (FULL - widths.reduce((a, b) => a + b, 0)) / (entries.length - 1));
+  let x = MARGIN;
+  entries.forEach(({ name, colour, top, height }, i) => {
+    ctx.fillStyle = colour;
+    ctx.fillRect(x, top, LEGEND_SAMPLE - 10, height);
+    text(ctx, name, x + LEGEND_SAMPLE, y, { size: MIN_FONT_PX, colour: CARD_COLOURS.muted, maxWidth: FULL });
+    x += widths[i]! + gap;
+  });
+}
+
+/** The minutes of the race under the bar, so that its width reads as time. */
+function drawMinutes(ctx: CardCanvas, { ticks }: Timeline, box: { x: number; y: number; width: number; height: number }): void {
+  const bottom = box.y + box.height;
+  ctx.font = `400 ${MIN_FONT_PX}px ${FONT_FAMILY}`;
+  for (const { minutes, at } of ticks) {
+    // As on the page, one too close to the finish would be cut.
+    if (at > 0.9) continue;
+    const x = box.x + at * box.width;
+    ctx.fillStyle = CARD_COLOURS.muted;
+    ctx.fillRect(x, bottom + 3, 3, 8);
+    ctx.textAlign = minutes === 0 ? "left" : "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(minutes === 0 ? "0" : `${minutes} min`, x, bottom + 42);
+  }
+}
+
 /**
  * Paints the card. The canvas must be CARD_WIDTH x CARD_HEIGHT pixels.
  * `stations` holds the names of the 8 stations in race order.
@@ -241,40 +282,40 @@ export function drawCard(
   ctx.fillStyle = CARD_COLOURS.background;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-  // Header: finish time and the difference from the plan, with the name of the page on the right.
+  // Header: finish time and the target it is compared with, with the name of the page on the right.
   const sideWidth = 380;
   const right = CARD_WIDTH - MARGIN;
-  text(ctx, t(language, "finishTime"), MARGIN, 90, { size: 40, colour: CARD_COLOURS.muted, maxWidth: FULL - sideWidth });
-  text(ctx, t(language, "appTitle"), right, 90, { size: 40, weight: 600, colour: CARD_COLOURS.muted, maxWidth: sideWidth, align: "right" });
+  text(ctx, t(language, "finishTime"), MARGIN, 76, { size: 40, colour: CARD_COLOURS.muted, maxWidth: FULL - sideWidth });
+  text(ctx, t(language, "appTitle"), right, 76, { size: 40, weight: 600, colour: CARD_COLOURS.muted, maxWidth: sideWidth, align: "right" });
   if (model.invented) {
-    text(ctx, t(language, "exampleCard"), right, 145, { size: 36, weight: 600, colour: CARD_COLOURS.ink, maxWidth: sideWidth, align: "right" });
+    text(ctx, t(language, "exampleCard"), right, 131, { size: 36, weight: 600, colour: CARD_COLOURS.ink, maxWidth: sideWidth, align: "right" });
   }
-  text(ctx, formatDuration(model.finishSeconds), MARGIN, 205, { size: 120, weight: 700, colour: CARD_COLOURS.ink, maxWidth: FULL - sideWidth });
-  text(ctx, differenceText(language, model.diffSeconds), MARGIN, 272, {
+  text(ctx, formatDuration(model.finishSeconds), MARGIN, 184, { size: 120, weight: 700, colour: CARD_COLOURS.ink, maxWidth: FULL - sideWidth });
+  text(ctx, `${differenceText(language, model.diffSeconds)} (${formatDuration(model.plannedSeconds)})`, MARGIN, 250, {
     size: 44,
     weight: 600,
     colour: diffColour(model.diffSeconds),
-    maxWidth: FULL - sideWidth,
+    maxWidth: FULL,
   });
 
-  // The race as one bar, to scale, with the heart rate over it and its average next to the line.
-  const pulse = model.timeline?.heartRate;
-  if (pulse) {
-    text(ctx, t(language, "cardPulse", { average: pulse.average }), right, 272, { size: 36, colour: CARD_COLOURS.muted, maxWidth: sideWidth, align: "right" });
-  }
+  // The race as one bar, to scale, with the heart rate over it, what each part
+  // means above and the minutes below.
   if (model.timeline) {
-    drawTimeline(ctx, model.timeline, { x: MARGIN, y: 300, width: FULL, height: 190 }, {
+    drawLegend(ctx, model.timeline, language, 306);
+    const box = { x: MARGIN, y: 326, width: FULL, height: 180 };
+    drawTimeline(ctx, model.timeline, box, {
       run: CARD_COLOURS.run,
       station: CARD_COLOURS.ahead,
       pulse: CARD_COLOURS.ink,
       number: CARD_COLOURS.ink,
       font: `600 ${MIN_FONT_PX}px ${FONT_FAMILY}`,
     });
+    drawMinutes(ctx, model.timeline, box);
   }
 
   // Two tiles: strongest and weakest segment.
-  const tileTop = 520;
-  const tileHeight = 170;
+  const tileTop = 566;
+  const tileHeight = 154;
   const tiles: Array<[string, CardRow]> = [
     [t(language, "strongest"), model.strongest],
     [t(language, "weakest"), model.weakest],
@@ -285,9 +326,9 @@ export function drawCard(
     const maxWidth = TILE - 2 * TILE_PADDING;
     ctx.fillStyle = CARD_COLOURS.tile;
     ctx.fillRect(left, tileTop, TILE, tileHeight);
-    text(ctx, label, x, tileTop + 48, { size: 36, colour: CARD_COLOURS.muted, maxWidth });
-    text(ctx, segmentLabel(language, row, stations), x, tileTop + 102, { size: 48, weight: 700, colour: CARD_COLOURS.ink, maxWidth });
-    text(ctx, formatDiff(row.diffSeconds), x, tileTop + 152, {
+    text(ctx, label, x, tileTop + 42, { size: 36, colour: CARD_COLOURS.muted, maxWidth });
+    text(ctx, segmentLabel(language, row, stations), x, tileTop + 92, { size: 48, weight: 700, colour: CARD_COLOURS.ink, maxWidth });
+    text(ctx, formatDiff(row.diffSeconds), x, tileTop + 138, {
       size: 40,
       weight: 600,
       colour: diffColour(row.diffSeconds),
@@ -299,18 +340,18 @@ export function drawCard(
   // the segment, its time and its difference from the plan. The heading of the
   // runs says that they hold the walk through the transition area, so nobody
   // reads them as 1 km times.
-  const tableTop = 740;
-  text(ctx, t(language, "differenceFromPlan"), MARGIN, tableTop, { size: 36, colour: CARD_COLOURS.muted, maxWidth: FULL });
+  const tableTop = 764;
+  text(ctx, t(language, "differenceFromTarget"), MARGIN, tableTop, { size: 36, colour: CARD_COLOURS.muted, maxWidth: FULL });
   ctx.fillStyle = CARD_COLOURS.rule;
-  ctx.fillRect(MARGIN, tableTop + 16, FULL, 3);
-  const headingY = tableTop + 104;
+  ctx.fillRect(MARGIN, tableTop + 14, FULL, 3);
+  const headingY = tableTop + 94;
   const heading = { size: MIN_FONT_PX, weight: 600, colour: CARD_COLOURS.muted };
   const lines = wrap(ctx, t(language, "runsColumn"), heading.weight, RUNS);
   lines.forEach((line, i) =>
     text(ctx, line, MARGIN, headingY - 42 * (lines.length - 1 - i), { ...heading, maxWidth: RUNS }),
   );
   text(ctx, t(language, "stationsColumn"), STATIONS_LEFT, headingY, { ...heading, maxWidth: CARD_WIDTH - MARGIN - STATIONS_LEFT });
-  const rowHeight = 59;
+  const rowHeight = 57;
   for (const row of model.rows) {
     const run = row.kind === "run";
     const left = run ? MARGIN : STATIONS_LEFT;

@@ -158,7 +158,7 @@ function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
     fillText(value: string, x: number, y: number) {
       const size = sizeOf(this.font);
       const width = this.measureText(value).width;
-      const left = this.textAlign === "right" ? x - width : x;
+      const left = this.textAlign === "right" ? x - width : this.textAlign === "center" ? x - width / 2 : x;
       // Ascent about 0.8 em above the baseline, descent 0.25 em below.
       this.drawn.push({ text: value, size, left, right: left + width, top: y - 0.8 * size, bottom: y + 0.25 * size });
     },
@@ -206,7 +206,8 @@ describe("drawCard", () => {
     expect(texts).toContain(formatDuration(model.finishSeconds));
     expect(texts).toContain(t(language, "strongest"));
     expect(texts).toContain(t(language, "weakest"));
-    expect(texts).toContain(t(language, "behindPlan", { time: formatDuration(model.diffSeconds) }));
+    // What the finish time is compared with, and by how much.
+    expect(texts).toContain(`${t(language, "slowerThanTarget", { time: formatDuration(model.diffSeconds) })} (1:15:00)`);
   });
 
   it.each([
@@ -257,11 +258,11 @@ describe("drawCard", () => {
     expectReadable(ctx.drawn);
   });
 
-  it("says when the race was on plan", () => {
+  it("says when the race met the target", () => {
     const ctx = recordingCanvas();
     const onPlan = cardModel(segmentsFrom(PLAN.targets.map((x) => x.seconds)), PLAN);
     drawCard(ctx, onPlan, "en");
-    expect(ctx.drawn.map((d) => d.text)).toContain("On plan");
+    expect(ctx.drawn.map((d) => d.text)).toContain("On target (1:15:00)");
   });
 
   it.each(LANGUAGES)("in %s, says that an invented race is invented, and only then", (language) => {
@@ -274,7 +275,31 @@ describe("drawCard", () => {
     expectReadable(marked.drawn);
     expect(marked.drawn.map((d) => d.text)).toContain(t(language, "exampleCard"));
     expect(plain.drawn.map((d) => d.text)).not.toContain(t(language, "exampleCard"));
-    expect(marked.drawn.map((d) => d.text)).toContain(t(language, "cardPulse", { average: invented.timeline!.heartRate!.average }));
+    expect(marked.drawn.map((d) => d.text)).toContain(t(language, "legendPulse", { average: invented.timeline!.heartRate!.average }));
+  });
+
+  it.each(LANGUAGES)("in %s, says what the parts of the bar are, over it, and the minutes, under it", (language) => {
+    const heartRate = Array.from({ length: 900 }, (_, i) => ({ time: 5 * i, bpm: 150 }));
+    const ctx = recordingCanvas();
+    drawCard(ctx, cardModel(segmentsFrom(DURATIONS), PLAN, { heartRate }), language);
+    const at = (value: string) => ctx.drawn.find((d) => d.text === value)!;
+    const legend = [t(language, "legendRuns"), t(language, "legendStations"), t(language, "legendPulse", { average: 150 })].map(at);
+    for (const entry of legend) expect(entry.bottom).toBeLessThan(at("1").top);
+    // The race takes 1:16:33. The label of minute 60 is at 78% of the bar.
+    const minutes = ["0", "20 min", "40 min", "60 min"].map(at);
+    for (const label of minutes) expect(label.top).toBeGreaterThan(at("8").bottom);
+    expect((minutes[3]!.left + minutes[3]!.right) / 2).toBeCloseTo(40 + (3600 / 4593) * 1000, 6);
+  });
+
+  it.each([
+    ["no heart rate", []],
+    ["readings too far apart to draw a line", [0, 1000, 2000].map((time) => ({ time, bpm: 150 }))],
+  ])("with %s, the legend has no heart rate", (_, heartRate) => {
+    const ctx = recordingCanvas();
+    drawCard(ctx, cardModel(segmentsFrom(DURATIONS), PLAN, { heartRate }), "en");
+    const texts = ctx.drawn.map((d) => d.text);
+    expect(texts).toContain("Stations 1\u20138");
+    expect(texts.filter((x) => /heart rate/i.test(x))).toEqual([]);
   });
 
   it("numbers the stations on the bar", () => {

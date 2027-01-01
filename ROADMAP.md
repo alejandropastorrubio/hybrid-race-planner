@@ -166,9 +166,24 @@ From the review of 27 December 2026 (`docs/decisions/2026-12-27-front-of-the-pro
   Needs: H29, H32. Files: `README.md`, `docs/images/`, `scripts/`.
   Done when: somebody who has never heard of the project can say what it does from the first screen, checked by a peer who has not read the code. The file stays under 80 lines and the animation under 3 MB.
 
+## Training from the race
+
+Alejandro's idea of 1 January 2027: the page should be useful between races too. It finds what was weak, if possible against the other athletes, and turns it into a short plan. `docs/training.md` says how it works. These items were built with Alejandro outside a scheduled run, and no second worker has checked them.
+
+- [x] **H48. A training plan of 4 weeks.** Up to 3 weak points, 2 to 4 sessions a week, tips, and what to do without the equipment. The browser remembers the plan and what is done.
+  Needs: H30, H31. Files: `src/training.ts`, `src/training-text.ts`, `src/training-view.ts`, `index.html`, `src/main.ts`, `src/style.css`, `src/i18n/`, `tests/training.test.ts`, `scripts/check-page.ts`.
+  Done when: a race leads to a plan in the three languages, the next session is at the top on the next visit, and nothing leaves the device.
+- [x] **H49. Your place among the others.** The user types their place in each station and the number of athletes, and the page marks the two points where most of the others were faster. No result of anybody else is fetched or stored.
+  Needs: H48. Files: the same.
+  Done when: a place gives the share of the others who were faster, and the page says so when a place cannot be right.
+- [ ] **H50. A second check of the plan.** A worker who did not write H48 and H49 tries to break them: odd choices of weak points, a plan saved by another version, a phone at 320 pixels and a screen reader's text.
+  Needs: H48, H49. Files: `src/training.ts`, `src/training-view.ts`, `tests/training.test.ts`, `scripts/check-page.ts`.
+  Done when: the journal says what was tried, and what broke has a test.
+
 ## Needs Alejandro
 
-- [ ] **H41. What to compare the stations with.** Needs Alejandro: a decision. The plan starts from the proportions of the same race, so by default every station is ahead or behind by about the same share of its time, and the card can only single out a run. An earlier race of the user would be a real reference: the page could load a second file and compare the two, with nothing leaving the device. Is that the next step, or is there a better reference?
+- [ ] **H51. The plan, read by somebody who trains.** Needs Alejandro: read the sessions and the tips, ask a coach if possible, and say what is too much, too little or wrong. Also say whether the results of a race show the place in each station: the sources found on the web do not agree.
+- [ ] **H41. What to compare the stations with.** Needs Alejandro: a decision. The plan starts from the proportions of the same race, so by default every station is ahead or behind by about the same share of its time, and the card can only single out a run. An earlier race of the user would be a real reference: the page could load a second file and compare the two, with nothing leaving the device. Is that the next step, or is there a better reference? Since H49 the training plan can use the user's place in each station, but the card does not.
 - [ ] **H42. The names of the stations.** Needs Alejandro: compare the table of `docs/stations.md` with the rulebook linked there, add the page number, and read the Spanish and Catalan names.
 
 - [ ] **H26. The page on a real phone.** Needs Alejandro: load the real HIIT file in this version, on the phone, and say whether the times come out right or how far off they are, and whether the times that the page says to check are the wrong ones. Also press "Share it", add the page to the home screen and open it in flight mode. If possible, also try it in Safari and with VoiceOver or TalkBack. Everything so far was tested on synthetic files in Chrome on Linux.

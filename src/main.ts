@@ -32,10 +32,12 @@ import {
   type OwnStationNames,
 } from "./stations";
 import { timeline, timelineFacts, timelineSvg, type Timeline } from "./timeline";
+import { startTraining } from "./training-view";
 import { ParseError, raceOrder, SEGMENTS_PER_KIND, type Plan, type SegmentKind } from "./types";
 
 const LANGUAGE_KEY = "language";
 const STATION_NAMES_KEY = "station-names";
+const TRAINING_KEY = "splitbrief-training";
 
 /** The invented race for somebody without a file, written by npm run fixtures. */
 const EXAMPLE_URL = "./example-race.xml";
@@ -90,6 +92,8 @@ const ui = {
   save: element<HTMLAnchorElement>("save"),
   share: element<HTMLButtonElement>("share"),
   shareError: element("share-error"),
+  placesError: element("places-error"),
+  trainingError: element("training-error"),
 };
 
 const state: {
@@ -141,9 +145,10 @@ function recall(key: string): string | null {
   }
 }
 
-function remember(key: string, value: string): void {
+function remember(key: string, value: string | null): void {
   try {
-    localStorage.setItem(key, value);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
   } catch {
     // Not kept; the choice still applies now.
   }
@@ -172,7 +177,7 @@ function applyTexts(): void {
   drawExampleCard();
   showFileName(state.fileName);
   // Errors already shown are written again in the new language.
-  for (const node of [ui.fileError, ui.splitsError, ui.planError, ui.shareError]) writeError(node);
+  for (const node of [ui.fileError, ui.splitsError, ui.planError, ui.shareError, ui.placesError, ui.trainingError]) writeError(node);
 }
 
 function showFileName(name: string | null): void {
@@ -197,6 +202,7 @@ function applyNames(): void {
   }
   if (state.reading) showReading(state.reading);
   updateGlance();
+  training.applyTexts();
 }
 
 /** Shows an error, with a second sentence if there is more to say, or clears it with null. */
@@ -357,6 +363,7 @@ function updateFinish(): void {
   if (settings) followSettings(settings, "planFromRace");
   updateGlance();
   updatePlan();
+  training.timesChanged();
 }
 
 /**
@@ -390,7 +397,18 @@ function updateGlance(): void {
   if (pulse) ui.glancePulseText.textContent = t(language, "glancePulse", { average: pulse.average, highest: pulse.highest });
 }
 
-// The plan
+// The training plan
+
+const training = startTraining({
+  words: () => ({ language: state.language, names: stationNames(state.language, state.ownNames), own: state.ownNames }),
+  seconds: () => (state.reading ? splitInputs().map((input) => parseDuration(input.value)) : null),
+  invented: () => state.invented,
+  load: () => recall(TRAINING_KEY),
+  save: (text) => remember(TRAINING_KEY, text),
+  showError,
+});
+
+// The pacing plan
 
 /**
  * The settings that the user has not typed, with their exact values: the field
@@ -560,6 +578,7 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
   ui.exampleNote.hidden = !invented;
   ui.splits.hidden = false;
   ui.plan.hidden = false;
+  training.raceLoaded();
   applyTexts();
   updateFinish();
   const texts: MessageKey[] = invented ? ["exampleNote"] : [METHOD_TEXT[reading.method]];

@@ -198,17 +198,29 @@ async function requestProblems(page: Cdp, origin: string, loaded: number, allowe
   return problems;
 }
 
-/** The page cannot reach another site even if its code tries. The address is a port of this machine where nobody listens. */
+/** What the content security policy may allow: the site itself, what the page makes in memory, and styles in the page. */
+const OWN_SOURCES = ["'self'", "'none'", "'unsafe-inline'", "blob:", "data:"];
+
+/**
+ * The page cannot reach another site even if its code tries: its policy names
+ * no other place, and Chrome applies it. The address for the attempt is a port
+ * of this machine where nobody listens.
+ */
 async function checkPolicy(port: number, origin: string): Promise<string[]> {
   const page = await openPage(port, origin);
+  const policy = await page.evaluate<string>("document.querySelector('meta[http-equiv=\"Content-Security-Policy\" i]')?.content ?? ''");
   const blocked = await page.evaluate<string[]>(`(async () => {
-    const other = "http://127.0.0.1:9/";
+    const other = "https://127.0.0.1:9/";
     await fetch(other).catch(() => {});
     await new Promise((done) => { const image = new Image(); image.onload = image.onerror = done; image.src = other + "a.png"; });
     return window.__blocked;
   })()`);
   page.close();
-  return ["connect-src", "img-src"].filter((rule) => !blocked.some((line) => line.endsWith(`(${rule})`))).map((rule) => `the content security policy lets a request out: ${rule}`);
+  const sources = policy.split(";").flatMap((directive) => directive.trim().split(/\s+/).slice(1));
+  return [
+    ...sources.filter((source) => !OWN_SOURCES.includes(source)).map((source) => `the content security policy allows ${source}`),
+    ...["connect-src", "img-src"].filter((rule) => !blocked.some((line) => line.endsWith(`(${rule})`))).map((rule) => `the content security policy lets a request out: ${rule}`),
+  ];
 }
 
 const EXAMPLE_NOTE = {

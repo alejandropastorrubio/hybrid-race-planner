@@ -520,9 +520,29 @@ async function glanceProblems(page: Cdp): Promise<string[]> {
   const first = await read();
   check("on loading", first);
   if (first.old || first.lines === 0) problems.push("the invented race has no heart rate line");
-  if (!/^Heart rate: \d+ on average, \d+ at most$/.test(first.pulse)) problems.push(`the text of the heart rate is "${first.pulse}"`);
+  if (!/^Heart rate: \d+ bpm on average, \d+ at most$/.test(first.pulse)) problems.push(`the text of the heart rate is "${first.pulse}"`);
   if (!/^The race to scale\. Runs with the transition: 38:10, 58% of the time\. Stations: 27:44\. Longest run: Run 8, 4:57\. Longest station: Wall balls, 4:41\.$/.test(first.label))
     problems.push(`the text of the picture is "${first.label}"`);
+  // The race takes 1:05:54, so minute 60 is close to the end. 320 pixels are the narrowest phones.
+  for (const width of [320, 375, 1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 812, deviceScaleFactor: 2, mobile: width < 600 });
+    const labels = await page.evaluate<Array<{ text: string; left: number; right: number }>>(`(() => {
+      const picture = document.querySelector("#glance [role=img]").getBoundingClientRect();
+      return [...document.querySelectorAll("#glance .tick")].map((e) => {
+        const box = e.getBoundingClientRect();
+        return { text: e.textContent, left: box.left - picture.left, right: picture.right - box.right };
+      });
+    })()`);
+    const shown = labels.map(({ text }) => text).join(", ");
+    if (shown !== "0, 15 min, 30 min, 45 min, 60 min") problems.push(`at ${width} px, the minutes under the bar are ${shown}`);
+    const picture = await page.evaluate<number>("document.querySelector('#glance [role=img]').getBoundingClientRect().width");
+    labels.forEach(({ text, left, right }, i) => {
+      if (left < -1 || right < -1) problems.push(`at ${width} px, "${text}" is cut`);
+      const next = labels[i + 1];
+      if (next && next.left < picture - right + 2) problems.push(`at ${width} px, "${text}" touches "${next.text}"`);
+    });
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
   const before = await page.evaluate<string>("document.getElementById('split-3').value");
   await page.evaluate(typeInto("#split-3", "7:"));
   if (!(await read()).old) problems.push("a half-typed time leaves the picture as if it were right");
@@ -656,7 +676,8 @@ async function checkLook(port: number, origin: string): Promise<string[]> {
   await page.evaluate(typeInto("#split-1", "9:00"));
   await page.waitFor(`!document.getElementById("card").inert && !document.getElementById("card").hidden && document.getElementById("card-image").src !== ${JSON.stringify(first)}`, "the card to follow the times");
   const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
-  if (!alt.includes("Finish time 1:10:48")) problems.push(`after a correction the text of the card is "${alt}"`);
+  const target = await page.evaluate<string>("document.getElementById('target').value");
+  if (!alt.includes("Finish time 1:10:48") || !alt.includes(` the target (${target}).`)) problems.push(`after a correction the text of the card is "${alt}"`);
 
   await phone();
   await inBothThemes("race-375");

@@ -131,12 +131,24 @@ interface Drawn {
   bottom: number;
 }
 
-/**
- * A stand-in for the canvas that records every text with its box. Widths are
- * estimated at 0.56 em per character, a little wider than common sans-serif
- * fonts for digits and lower-case letters, and at 0.95 em for a W.
- */
-function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
+/** The width of a character in em, for a weight such as 400. */
+type Widths = (character: string, weight: number) => number;
+
+/** A little wider than common sans-serif fonts for digits and lower-case letters. */
+const estimated: Widths = (character) => (character === "W" ? 0.95 : 0.56);
+
+/** DejaVu Sans, the font of many Linux computers and a wide one: its digits and signs, measured in Chrome, and about its letters. */
+const wideFont: Widths = (character, weight) => {
+  const bold = weight >= 600;
+  if (/\d/.test(character)) return bold ? 0.696 : 0.636;
+  if (character === ":") return bold ? 0.4 : 0.337;
+  if (/[+\u2212]/.test(character)) return 0.838;
+  if (/[W\u2026]/.test(character)) return bold ? 1.103 : 1;
+  return bold ? 0.62 : 0.56;
+};
+
+/** A stand-in for the canvas that records every text with its box. */
+function recordingCanvas(widths = estimated): CardCanvas & { drawn: Drawn[] } {
   const sizeOf = (font: string) => Number(/(\d+)px/.exec(font)?.[1]);
   const ctx = {
     drawn: [] as Drawn[],
@@ -153,7 +165,8 @@ function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
     lineTo() {},
     stroke() {},
     measureText(value: string) {
-      return { width: [...value].reduce((sum, c) => sum + (c === "W" ? 0.95 : 0.56), 0) * sizeOf(this.font) };
+      const weight = Number(/^\d+/.exec(this.font)?.[0]);
+      return { width: [...value].reduce((sum, c) => sum + widths(c, weight), 0) * sizeOf(this.font) };
     },
     fillText(value: string, x: number, y: number) {
       const size = sizeOf(this.font);
@@ -256,6 +269,43 @@ describe("drawCard", () => {
     const long = cardModel(segmentsFrom(DURATIONS.map(() => 3599)), makePlan(60), { heartRate, invented: true });
     drawCard(ctx, long, "es");
     expectReadable(ctx.drawn);
+  });
+
+  // Times and targets of the 16 segments, in turns. The page takes up to 59:59 for each.
+  it.each([
+    ["one slow station", [[280, 270], [610, 590], [280, 270], [240, 240]]],
+    ["stations of more than 20 minutes", [[300, 290], [1244, 640], [300, 310], [1444, 2044]]],
+    ["the longest times and differences", [[3599, 0], [3599, 0], [600, 3599], [600, 3599]]],
+  ] as const)("cuts no time and no difference, with %s", (_, turns) => {
+    const plan = { ...PLAN, targets: PLAN.targets.map((target, i) => ({ ...target, seconds: turns[i % 4]![1] })) };
+    const long = cardModel(segmentsFrom(PLAN.targets.map((_, i) => turns[i % 4]![0])), plan);
+    for (const widths of [estimated, wideFont]) {
+      for (const language of LANGUAGES) {
+        for (const names of [stationNames(language), new Array<string>(8).fill("W".repeat(MAX_STATION_NAME))]) {
+          const ctx = recordingCanvas(widths);
+          drawCard(ctx, long, language, names);
+          expectReadable(ctx.drawn);
+          // The table is the last thing on the card: a name or number, a time and a difference in each row.
+          const table = ctx.drawn.slice(-16 * 3).map((d) => d.text);
+          expect(table.filter((_, i) => i % 3 !== 0)).toEqual(long.rows.flatMap((row) => [formatDuration(row.actualSeconds), formatDiff(row.diffSeconds)]));
+          // The names give way, but never to less than nine letters. The first row is run 1, the second station 1.
+          names.forEach((name, i) => {
+            const shown = table[3 + 6 * i]!.replace("\u2026", "");
+            expect(name.startsWith(shown) && shown.length >= Math.min(9, name.length), `${name} as ${table[3 + 6 * i]}`).toBe(true);
+          });
+        }
+      }
+    }
+  });
+
+  it("keeps the columns of the table in place with usual times, also in a wide font", () => {
+    for (const widths of [estimated, wideFont]) {
+      const ctx = recordingCanvas(widths);
+      drawCard(ctx, model, "en");
+      const [number, runTime, runDiff, name, time, diff] = ctx.drawn.slice(-16 * 3);
+      expect([number!.left, runTime!.right, runDiff!.right]).toEqual([40, 179, 310]);
+      expect([name!.left, time!.right, diff!.right]).toEqual([350, 909, 1040]);
+    }
   });
 
   it("says when the race met the target", () => {

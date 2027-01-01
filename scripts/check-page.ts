@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { type Cdp, openPage, serve, served, setFile, startChrome, typeInto } from "./browser.ts";
+import { type Cdp, openPage, serve, served, setFile, startChrome, typeInto, uncaught } from "./browser.ts";
 import { checkOffline } from "./check-offline.ts";
 
 const { values: options } = parseArgs({
@@ -196,6 +196,19 @@ async function requestProblems(page: Cdp, origin: string, loaded: number, allowe
     problems.push(`request blocked by the content security policy: ${blocked}`);
   }
   return problems;
+}
+
+/** The page cannot reach another site even if its code tries. The address is a port of this machine where nobody listens. */
+async function checkPolicy(port: number, origin: string): Promise<string[]> {
+  const page = await openPage(port, origin);
+  const blocked = await page.evaluate<string[]>(`(async () => {
+    const other = "http://127.0.0.1:9/";
+    await fetch(other).catch(() => {});
+    await new Promise((done) => { const image = new Image(); image.onload = image.onerror = done; image.src = other + "a.png"; });
+    return window.__blocked;
+  })()`);
+  page.close();
+  return ["connect-src", "img-src"].filter((rule) => !blocked.some((line) => line.endsWith(`(${rule})`))).map((rule) => `the content security policy lets a request out: ${rule}`);
 }
 
 const EXAMPLE_NOTE = {
@@ -757,6 +770,7 @@ try {
     // By far the slowest, so it starts first and the others run next to it.
     ["without a connection, and with a new version", () => checkOffline(chrome.port)],
     ...CASES.map((test): [string, () => Promise<string[]>] => [`${test.file} -> ${test.expect}`, () => checkCase(chrome.port, origin, test)]),
+    ["nothing reaches another site", () => checkPolicy(chrome.port, origin)],
     ["one tap on the invented race, then a file", () => checkExample(chrome.port, origin)],
     ["a load that fails leaves the race alone", () => checkFailedLoads(chrome.port, origin)],
     ["the plan follows the race, and what the user types stays", () => checkSettings(chrome.port, origin)],
@@ -765,17 +779,20 @@ try {
     ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
     ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
   ];
+  // All of them take under half a minute. If Chrome freezes, say which ones did not finish.
+  const tooLate = sleep(90_000).then(() => ["not finished after 90 seconds"]);
   // Four at a time. A check that breaks is reported like one that fails, and the rest go on.
   const results = checks.map(() => [] as string[]);
   let next = 0;
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let i = next++; i < checks.length; i = next++) {
-        results[i] = await checks[i]![1]().catch((error: unknown) => [String(error)]);
+        results[i] = await Promise.race([checks[i]![1]().catch((error: unknown) => [String(error)]), tooLate]);
       }
     }),
   );
   checks.forEach(([what], i) => report(what, results[i]!));
+  report("no page had an error that nobody caught", [...new Set(uncaught)]);
   console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
 } finally {
   chrome.stop();

@@ -45,6 +45,17 @@ export function serve(): Promise<{ server: Server; origin: string }> {
   );
 }
 
+/** Errors that the pages did not catch, in any check. Nobody sees them on the page itself. */
+export const uncaught: string[] = [];
+
+interface Thrown {
+  text: string;
+  url?: string;
+  lineNumber: number;
+  columnNumber: number;
+  exception?: { description?: string };
+}
+
 /** A minimal DevTools protocol client over Node's built-in WebSocket. */
 export class Cdp {
   private next = 1;
@@ -57,6 +68,10 @@ export class Cdp {
       const message = JSON.parse(String(event.data));
       if (message.id) this.pending.get(message.id)?.(message);
       else this.events.push(message);
+      if (message.method === "Runtime.exceptionThrown") {
+        const { text, url = "", lineNumber, columnNumber, exception } = message.params.exceptionDetails as Thrown;
+        uncaught.push(`${exception?.description?.split("\n")[0] ?? text} (${url}:${lineNumber + 1}:${columnNumber + 1})`);
+      }
     });
     // Without this, a Chrome that stops halfway would leave the script waiting for ever.
     socket.addEventListener("close", () => {
@@ -148,6 +163,7 @@ export async function openPage(port: number, origin: string): Promise<Cdp> {
   const page = await Cdp.open(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
   await page.send("Network.enable");
   await page.send("Page.enable");
+  await page.send("Runtime.enable");
   await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
   // Requests the content security policy blocks never reach the network, so record them too.
   await page.send("Page.addScriptToEvaluateOnNewDocument", {

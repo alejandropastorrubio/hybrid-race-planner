@@ -140,7 +140,7 @@ h2 {
     width: calc(100% - 28rem);
   }
 
-  main {
+  .columns {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 26rem;
     gap: 2rem;
@@ -149,6 +149,13 @@ h2 {
 
   .side {
     margin-top: -11rem;
+  }
+}
+
+/* With the training on top, the card has no band to rise over. */
+@media (min-width: 60rem) {
+  #training:first-child + .columns .side {
+    margin-top: 0;
   }
 }
 
@@ -412,6 +419,78 @@ details {
 /* Not a flex box: that would hide the triangle that shows it opens. */
 summary {
   padding: 0.65rem 0;
+}
+
+/* A box to tick: the whole line can be pressed. */
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+}
+
+.choice input,
+.rows .choice input {
+  flex-shrink: 0;
+  width: 1.35rem;
+  height: 1.35rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.choice:has(:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+
+#focus-list li {
+  margin: 0;
+}
+
+#place-list span {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.field select {
+  width: 7rem;
+}
+
+/* The next session is what somebody with a plan comes for. */
+.next {
+  border: 2px solid var(--accent);
+  border-radius: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem 1rem;
+}
+
+.next h3 {
+  color: var(--accent);
+  font-size: 1rem;
+  margin: 0;
+}
+
+.next h3:focus {
+  outline: none;
+}
+
+.next p {
+  font-size: 1.2rem;
+  margin: 0.25rem 0;
+}
+
+#training ul:not(.rows) {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+#training dt {
+  font-weight: 600;
+}
+
+#training dd {
+  margin: 0 0 0.5rem;
 }
 
 .total {

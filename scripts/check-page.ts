@@ -678,6 +678,11 @@ async function checkLook(port: number, origin: string): Promise<string[]> {
   const scrolled = await box("#card");
   if (scrolled.top < 0 || scrolled.bottom > 800) problems.push(`on a wide screen the card scrolls away: from ${scrolled.top} to ${scrolled.bottom}`);
   await inBothThemes("race-1280");
+  await page.evaluate("document.getElementById('training').scrollIntoView({ block: 'start', behavior: 'instant' })");
+  await sleep(50);
+  const [training, above] = [await box("#training"), await box("#card")];
+  if (above.bottom > training.top && above.right > training.left) problems.push("on a wide screen the card covers the training");
+  await page.evaluate("scrollTo(0, 700)");
   const first = await src();
   await page.evaluate(typeInto("#split-1", "9:"));
   await page.waitFor("document.getElementById('card').inert", "the card to wait for a half-typed time");
@@ -700,6 +705,137 @@ async function checkLook(port: number, origin: string): Promise<string[]> {
     const needed = await page.evaluate<number>("document.documentElement.scrollWidth");
     if (needed > width) problems.push(`the page is ${needed} px wide at ${width} px`);
   }
+  page.close();
+  return problems;
+}
+
+/**
+ * The training plan: marked from the numbers or by hand, kept on the device,
+ * and with the next session in sight when the user comes back another day.
+ */
+async function checkTraining(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const loaded = page.events.length;
+  const text = (id: string) => page.evaluate<string>(`document.getElementById("${id}").innerText.replaceAll("\\u00a0", " ")`);
+  const visible = (id: string) => page.evaluate<boolean>(`document.getElementById("${id}").checkVisibility()`);
+  const marked = () => page.evaluate<string>("[...document.querySelectorAll('#focus-list input')].flatMap((e, i) => e.checked ? [i] : []).join()");
+  const click = (id: string) => page.evaluate(`document.getElementById("${id}").click()`);
+  const first = () => page.evaluate<boolean>("document.querySelector('main').firstElementChild.id === 'training'");
+  const expectText = async (id: string, expected: string, when: string) => {
+    const shown = await text(id);
+    if (!shown.includes(expected)) problems.push(`${when}, #${id} says "${shown}" and not "${expected}"`);
+  };
+  const reload = async () => {
+    await page.evaluate("window.__old = true");
+    await page.send("Page.reload");
+    await page.waitFor("!window.__old && document.readyState === 'complete' && document.querySelector('#focus-list span')?.textContent", "the page to load again");
+  };
+
+  await page.evaluate(typeInto("#language", "en", "change"));
+  if (await first()) problems.push("without a plan, the training is above the file");
+  await click("make-training");
+  await expectText("training-error", "Mark at least one point", "with nothing marked");
+  if ((await page.evaluate<string>("document.activeElement.id")) !== "focus-0") problems.push("the error does not move the focus to the first point");
+
+  // The invented race slows down a little, which is not enough to mark the runs. Slower last runs are.
+  await click("example");
+  await page.waitFor("!document.getElementById('splits').hidden", "the invented race");
+  if ((await marked()) !== "") problems.push(`the invented race marks ${await marked()}`);
+  await expectText("focus-reason", "Times alone do not show", "without places");
+  for (const run of [10, 12, 14]) await page.evaluate(typeInto(`#split-${run}`, "5:45"));
+  if ((await marked()) !== "0") problems.push(`slow last runs mark "${await marked()}" and not the runs`);
+  await expectText("focus-reason", "your last 3 runs took", "with slow last runs");
+
+  // Typing places marks the two worst, until the user changes a mark.
+  await page.evaluate("document.getElementById('places').open = true");
+  await page.evaluate(typeInto("#places-total", "1,000"));
+  for (const [focus, place] of [[1, "200"], [2, "650"], [8, "800"]] as const) await page.evaluate(typeInto(`#place-${focus}`, place));
+  if ((await marked()) !== "2,8") problems.push(`the places mark ${await marked()} and not the two worst`);
+  await expectText("faster-8", "80% of the others were faster", "with place 800 of 1,000");
+  await page.evaluate(typeInto("#place-3", "1001", "input"));
+  await page.evaluate("document.getElementById('place-3').dispatchEvent(new Event('change', { bubbles: true }))");
+  await expectText("places-error", "from 1 to that number", "with a place that cannot be right");
+  await page.evaluate(typeInto("#place-3", "", "input"));
+  if ((await visible("places-error")) || (await page.evaluate<boolean>("!!document.querySelector('#places [aria-invalid]')"))) problems.push("the error of a place stays after deleting it");
+  await click("focus-0");
+  const disabled = await page.evaluate<number>("document.querySelectorAll('#focus-list input:disabled').length");
+  if (disabled !== 6) problems.push(`with 3 points marked, ${disabled} of the other 6 cannot be marked`);
+  await page.evaluate(typeInto("#place-1", "999"));
+  if ((await marked()) !== "0,2,8") problems.push("typing a place changes the marks of the user");
+  if (options.screenshots) await screenshot(page, "training-form");
+  await click("focus-0");
+
+  await click("make-training");
+  await expectText("training-progress", "0 of 12 sessions done", "with a new plan");
+  await expectText("training-for", "Sled push, Wall balls", "with a new plan");
+  await expectText("next-lines", "Wall balls: 4 × 25 reps", "with a new plan");
+  if (await visible("make-training")) problems.push("the form stays open under a new plan");
+  if (await page.evaluate<boolean>("document.getElementById('training-weeks').textContent.includes('In your race it took')")) {
+    problems.push("the plan takes the times of the invented race for the user's own");
+  }
+  await click("mark-done");
+  await expectText("training-progress", "1 of 12 sessions done", "after the first session");
+  await expectText("next-title", "Easy run", "after the first session");
+  await expectText("training-status", "Done. Next: Easy run.", "for a screen reader");
+  if (await first()) problems.push("with a race on the page, the plan is above it");
+
+  // Another day: no race, and the next session at the top. In the three languages.
+  await reload();
+  if (!(await first())) problems.push("on coming back, the plan is not at the top");
+  for (const [language, title] of [["es", "Carrera suave"], ["ca", "Carrera suau"], ["en", "Easy run"]] as const) {
+    await page.evaluate(typeInto("#language", language, "change"));
+    await expectText("next-title", title, `on coming back, in ${language}`);
+    for (const [width, height] of [[320, 640], [375, 812], [1280, 800]] as const) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+      const needed = await page.evaluate<number>("document.documentElement.scrollWidth");
+      if (needed > width) problems.push(`in ${language}, the page with a plan is ${needed} px wide at ${width} px`);
+      const top = await page.evaluate<number>("document.getElementById('next-title').getBoundingClientRect().bottom + scrollY");
+      if (width === 375 && top > height) problems.push(`in ${language}, the next session is not on the first screen of a phone`);
+      if (options.screenshots && language === "es") await screenshot(page, `training-back-${width}`, width !== 1280);
+    }
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
+  await page.evaluate("document.querySelectorAll('#training details').forEach((e) => { e.open = true; })");
+  if (options.screenshots) await screenshot(page, "training-open");
+
+  // A tick in the list counts like the button, and can be taken back. The keyboard stays on it.
+  await page.evaluate("document.getElementById('session-1').focus(); document.getElementById('session-1').click()");
+  await expectText("training-progress", "2 of 12 sessions done", "after a tick in the list");
+  if ((await page.evaluate<string>("document.activeElement.id")) !== "session-1") problems.push("a tick in the list loses the focus");
+  await click("session-1");
+  await expectText("training-progress", "1 of 12 sessions done", "after taking a tick back");
+
+  // Sessions that are done are not thrown away without asking.
+  await page.evaluate("window.asked = []; window.confirm = (text) => { window.asked.push(text); return false; }");
+  await page.evaluate("document.getElementById('focus-4').checked || document.getElementById('focus-4').click()");
+  await click("make-training");
+  await click("remove-training");
+  await expectText("training-progress", "1 of 12 sessions done", "after saying no");
+  const asked = await page.evaluate<string[]>("window.asked");
+  if (asked.length !== 2 || !asked[0]!.includes("Sessions done so far: 1.")) problems.push(`before deleting a plan the page asks ${JSON.stringify(asked)}`);
+  for (let i = 1; i < 12; i++) await click("mark-done");
+  await expectText("training-finished", "You have done the 4 weeks", "at the end");
+  if (await visible("next-session")) problems.push("at the end there is still a next session");
+
+  // A file takes the plan back under the card, and gives week 4 a time to beat.
+  await setFile(page, join(fixtures, "synthetic/race-fast.laps.tcx"));
+  await page.waitFor("!document.getElementById('splits').hidden", "the splits");
+  if (await first()) problems.push("a race does not take the plan from the top");
+  await page.evaluate("window.confirm = () => true");
+  await page.evaluate("document.getElementById('focus-5').checked || document.getElementById('focus-5').click()");
+  await click("make-training");
+  const time = await page.evaluate<string>("document.getElementById('split-9').value");
+  if (!(await page.evaluate<string>("document.getElementById('training-weeks').textContent")).includes(`In your race it took ${time},`)) {
+    problems.push(`week 4 does not name the ${time} of the race`);
+  }
+  await click("remove-training");
+  if (await visible("training-plan")) problems.push("a deleted plan is still there");
+  await reload();
+  if ((await visible("training-plan")) || (await first())) problems.push("a deleted plan comes back");
+  problems.push(...(await requestProblems(page, origin, page.events.length, [EXAMPLE])));
+  const own = page.events.slice(loaded).filter((event) => event.method === "Network.requestWillBeSent").map((event) => String((event.params.request as { url: string }).url));
+  for (const url of own) if (/\?|place|training/.test(url)) problems.push(`what the user typed may leave the page: ${url}`);
   page.close();
   return problems;
 }
@@ -810,6 +946,7 @@ try {
     ["the names of the stations, usual and changed", () => checkNames(chrome.port, origin)],
     ["the look: a phone, a computer and the card next to the times", () => checkLook(chrome.port, origin)],
     ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
+    ["the training plan, today and another day", () => checkTraining(chrome.port, origin)],
     ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
   ];
   // All of them take under half a minute. If Chrome freezes, say which ones did not finish.

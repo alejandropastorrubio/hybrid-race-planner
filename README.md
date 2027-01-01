@@ -44,7 +44,7 @@ npm ci        # install
 npm run dev   # open the address it prints
 ```
 
-For development: `npm test` runs the tests, `npm run build` builds the site and `npm run fixtures` rewrites the invented races. After a build, `node --experimental-strip-types scripts/check-page.ts` checks the page in Chrome ([the list for its look](docs/look.md) is for the eye), and `scripts/draw-images.ts`, run the same way, draws the pictures above.
+For development: `npm test` runs the tests, `npm run build` builds the site and `npm run fixtures` rewrites the invented races. After a build, `node --experimental-strip-types scripts/check-page.ts` checks the page in Chrome, as GitHub does after every change ([the list for its look](docs/look.md) is for the eye), and `scripts/draw-images.ts`, run the same way, draws the pictures above.
 
 ## Learn more
 

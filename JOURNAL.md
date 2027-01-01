@@ -2,6 +2,73 @@
 
 Newest first. One entry per run of the daily agent.
 
+## 2027-01-01: the page checks in CI, failed loads that keep the race, and a clearer card
+
+Three workers (worker 1 and two subagents). Two more agents read the card as somebody who gets it in a chat. Six items merged into `claude/daily`: H38, H39, H40, and three that came out of the checks, H43, H44 and H46. Each was checked by a different worker than its author. 511 tests, the build and 18 page checks pass.
+
+Worker 1 merges the work as pull request #12, once CI passes on its last commit.
+
+No decision file was pending.
+
+### What changed
+
+| Item | Author | Checked by | What |
+| --- | --- | --- | --- |
+| H38 Page checks in CI | worker-1 | worker-3 | A second CI job builds the site and runs `scripts/check-page.ts` in the runner's Chrome. Then it runs it again on a page broken on purpose, which has to fail. |
+| H39 A wrong file keeps the race | worker-1 | worker-2, twice | A load that fails says why and leaves the times, corrections, plan and card alone. A file that the phone cannot open, for example from the cloud, has a message. Before, nothing happened. |
+| H40 Clearer words | worker-2 | worker-3 | The card says "slower than the target (1:03:00)", its bar has a legend and minutes, and page and card both say "heart rate". |
+| H43 Checks that notice more | worker-1 | worker-3, twice | An error that nobody caught, a content security policy that allows another site and a frozen Chrome now turn the checks red. |
+| H44 The page says the same as the card | worker-2 | worker-1 | The text of the card for a screen reader names the target time, the heart rate on the page has its unit, and the bar on the page writes every minute that fits at 320 px. |
+| H46 Long times on the card | worker-3 | worker-1 | The table of the card no longer cuts times. Its columns grow when a time needs it, and the names of the stations give way. |
+
+### Results
+
+- CI: the new job passed in its first six runs, on three commits, in 28 to 43 s. In each of them the page broken on purpose was rejected.
+- Long times: of 681 cards with every time under an hour and differences up to 59:59, the old code cut a time or a difference in 414 with the font Inter and in 607 with DejaVu Sans, a wider one. Now it is none with either. worker-3 ran it by hand in Chrome. `tests/card.test.ts` keeps three of those cases, with estimated widths of the letters.
+- Frozen Chrome: with all its processes stopped, `scripts/check-page.ts` ends after 90 s and names the checks that did not finish. Before, it waited for ever.
+
+### The new reader
+
+The first reader explained "slower than the target (1:03:00)" at once, and the bar: time from left to right, light for runs, dark for stations. It had to read "difference from its share of the target" twice, and saw that the minutes stopped at 45 in a race of 66. Both were changed.
+
+The second reader saw the final card. It explained the same things and the minutes up to 60. The new line, "Each time, and how far it is from its own target", was also read twice, because "each time" first sounded like "every time". Neither could tell who had set the target.
+
+Neither was a perfect stranger: their sessions had loaded `CLAUDE.md`, which describes the format of the race. Both also guessed that a wider block means a longer time, and that the height only separates runs from stations.
+
+### Dependencies
+
+None added.
+
+### Facts and failures worth keeping
+
+- The first version of H39 failed its check. Chrome says nothing when the same file is chosen twice, so the message "download it and choose it again" led nowhere. The field is now emptied after an error, and the page keeps the name by itself.
+- The first version of H43 failed its check too. It tried an `http:` address, which a policy that allows every `https:` site still blocks, so it was green on a page that could send data out. It now tries `https:` and reads the policy itself.
+- `scripts/check-page.ts` does not notice when `apple-touch-icon.png` or `preview.png` is missing, although `index.html` names both.
+- GitHub runs a step without `shell:` as `bash -e`, with no `pipefail`. `if check | tee file` would always take the status of `tee`.
+- `scripts/browser.ts` waited for ever when Chrome died halfway. Now it ends within a second with an error.
+- On the first screen of a phone, the "look" check has 61 px to spare. A longer first paragraph could turn CI red.
+- When an old page sits in Chrome's history and was not kept in memory, going back fills the file field but shows no race. That was so before this run, and is now H47.
+- With DejaVu Sans, a long station name still loses its last letters in the "Weakest segment" box. The table shows it whole.
+- Two workers changed `src/i18n/` at the same time without a conflict, because one of them wrote on the board which lines it would add.
+- A worker's script wrote a `DONE` on the board after a merge that had failed. Write it only after `git merge-base --is-ancestor <branch> claude/daily` succeeds.
+
+### Not verified
+
+- A real phone, Safari, Firefox and a real screen reader. After an error, Chrome reads the file field as "No file chosen" and then the name of the wrong file and the error.
+- A file that is only in the cloud: the check makes the browser refuse to read one.
+- Where an iPhone keeps the image. The sharing error names Photos, Files and Downloads.
+- The new Spanish and Catalan texts, by a native speaker.
+
+### Next
+
+H45 (a readable file without a race must not replace a corrected one) and H47 (choosing the same file after coming back to the page) are ready. Both are small. The next big step depends on H41.
+
+### Questions for Alejandro
+
+- Needs Alejandro: H41. Should the page compare the stations with an earlier race of the user, from a second file? This is the next big step, and only small items are ready without it.
+- Needs Alejandro: H26. Load your HIIT file on your phone and say how far off the times are.
+- Needs Alejandro: H42. Compare `docs/stations.md` with the rulebook, and read the Spanish and Catalan names.
+
 ## 2026-12-29: an example to try, a new look, the race as a bar, station names and the heart rate
 
 Four workers (worker 1 and three subagents), and two more agents at the end: one read the README as a newcomer and one checked the closing texts. Eleven items merged into `claude/daily`, H27 to H37, each checked by a different worker than its author. 493 tests, the build and 15 page checks pass.

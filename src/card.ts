@@ -173,9 +173,12 @@ const TILE_GAP = 30;
 const TILE = (FULL - TILE_GAP) / 2;
 const TILE_PADDING = 20;
 // The table. The runs show only their number, so the names of the stations
-// get the room. The times are sized for under an hour ("59:59", "+59:59").
+// get the room. The columns of the times have these widths, which a long time in
+// a wide font passes ("59:59", "+59:59"): then they grow, and the names give way.
 const RUNS = 270;
 const STATIONS_LEFT = MARGIN + RUNS + 40;
+/** The least space between the runs and the stations when the runs grow. */
+const TABLE_GAP = 24;
 const DIFF = 123;
 const TIME = 103;
 const CELL_GAP = 8;
@@ -228,6 +231,12 @@ function wrap(ctx: CardCanvas, value: string, weight: number, maxWidth: number):
     else lines.push(word);
   }
   return lines;
+}
+
+/** The width of a column of the table: `least`, or what its widest text needs at MIN_FONT_PX. */
+function columnWidth(ctx: CardCanvas, values: readonly string[], weight: number, least: number): number {
+  ctx.font = `${weight} ${MIN_FONT_PX}px ${FONT_FAMILY}`;
+  return Math.max(least, ...values.map((value) => ctx.measureText(value).width));
 }
 
 /** What the parts of the bar mean: a sample of each one, in its colour and shape, and its name. */
@@ -351,30 +360,41 @@ export function drawCard(
   lines.forEach((line, i) =>
     text(ctx, line, MARGIN, headingY - 42 * (lines.length - 1 - i), { ...heading, maxWidth: RUNS }),
   );
-  text(ctx, t(language, "stationsColumn"), STATIONS_LEFT, headingY, { ...heading, maxWidth: CARD_WIDTH - MARGIN - STATIONS_LEFT });
+  const columns = (kind: CardRow["kind"]) => {
+    const rows = model.rows.filter((row) => row.kind === kind);
+    return {
+      time: columnWidth(ctx, rows.map((row) => formatDuration(row.actualSeconds)), 600, TIME),
+      diff: columnWidth(ctx, rows.map((row) => formatDiff(row.diffSeconds)), 400, DIFF),
+    };
+  };
+  const widths = { run: columns("run"), station: columns("station") };
+  const runsRight = MARGIN + RUNS + (widths.run.time - TIME) + (widths.run.diff - DIFF);
+  const stationsLeft = Math.max(STATIONS_LEFT, runsRight + TABLE_GAP);
+  text(ctx, t(language, "stationsColumn"), stationsLeft, headingY, { ...heading, maxWidth: right - stationsLeft });
   const rowHeight = 57;
   for (const row of model.rows) {
     const run = row.kind === "run";
-    const left = run ? MARGIN : STATIONS_LEFT;
-    const rowRight = run ? MARGIN + RUNS : right;
-    const timeRight = rowRight - DIFF - CELL_GAP;
+    const { time, diff } = widths[row.kind];
+    const left = run ? MARGIN : stationsLeft;
+    const rowRight = run ? runsRight : right;
+    const timeRight = rowRight - diff - CELL_GAP;
     const y = headingY + row.index * rowHeight;
     text(ctx, run ? String(row.index) : segmentLabel(language, row, stations), left, y, {
       size: 40,
       colour: run ? CARD_COLOURS.muted : CARD_COLOURS.ink,
-      maxWidth: timeRight - TIME - CELL_GAP - left,
+      maxWidth: timeRight - time - CELL_GAP - left,
     });
     text(ctx, formatDuration(row.actualSeconds), timeRight, y, {
       size: 40,
       weight: 600,
       colour: CARD_COLOURS.ink,
-      maxWidth: TIME,
+      maxWidth: time,
       align: "right",
     });
     text(ctx, formatDiff(row.diffSeconds), rowRight, y, {
       size: 40,
       colour: diffColour(row.diffSeconds),
-      maxWidth: DIFF,
+      maxWidth: diff,
       align: "right",
     });
   }

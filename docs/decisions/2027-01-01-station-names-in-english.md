@@ -4,7 +4,7 @@ Status: pending
 Date: 2027-01-01
 Resolves: the part of H42 in `ROADMAP.md` about reading the Spanish and Catalan names
 
-The page, the plan and the card call the stations by their English names in Spanish and Catalan too: Ski erg, Sled push, Sled pull, Burpee broad jumps, Rowing, Farmers carry, Sandbag lunges and Wall balls. The Catalan translations did not read well, and one set of names is simpler than three.
+The page, the plan and the card call the stations by their English names in Spanish and Catalan too: Ski erg, Sled push, Sled pull, Burpee broad jumps, Rowing, Farmers carry, Sandbag lunges and Wall balls. Alejandro did not like the Catalan translations.
 
 Only the names of the stations change. The rest of the texts stay translated, and a name that the user typed still replaces the usual one.
 

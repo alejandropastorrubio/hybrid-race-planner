@@ -19,4 +19,28 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+  # What the unit tests cannot see: the built page in Chrome, which the runner already has.
+  page:
+    runs-on: ubuntu-latest
+    # The checks take under a minute. If Chrome hangs, do not wait for hours.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm run build
+      - run: node --experimental-strip-types scripts/check-page.ts
+      # A check that cannot fail proves nothing, so the same command has to
+      # reject a page that asks another site for a picture.
+      - name: The checks reject a page broken on purpose
+        run: |
+          sed -i 's|</body>|<img src="https://example.com/counter.png" alt="" /></body>|' dist/index.html
+          if node --experimental-strip-types scripts/check-page.ts > broken.txt; then
+            echo "The checks passed on a broken page."
+            exit 1
+          fi
+          cat broken.txt
+          grep -q "blocked by the content security policy: https://example.com/counter.png" broken.txt

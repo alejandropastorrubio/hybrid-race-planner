@@ -5,7 +5,7 @@
 // Usage (after npm run build; needs Google Chrome or Chromium):
 //   node --experimental-strip-types scripts/check-page.ts [--chrome /usr/bin/google-chrome] [--screenshots dir]
 //
-// It is not part of npm test because CI would need a browser.
+// It is not part of npm test, which needs no browser. CI runs it after the build.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -650,13 +650,14 @@ const report = (what: string, problems: string[]) => {
 };
 try {
   const checks: Array<[string, () => Promise<string[]>]> = [
+    // By far the slowest, so it starts first and the others run next to it.
+    ["without a connection, and with a new version", () => checkOffline(chrome.port)],
     ...CASES.map((test): [string, () => Promise<string[]>] => [`${test.file} -> ${test.expect}`, () => checkCase(chrome.port, origin, test)]),
     ["one tap on the invented race, then a file", () => checkExample(chrome.port, origin)],
     ["the plan follows the race, and what the user types stays", () => checkSettings(chrome.port, origin)],
     ["the names of the stations, usual and changed", () => checkNames(chrome.port, origin)],
     ["the look: a phone, a computer and the card next to the times", () => checkLook(chrome.port, origin)],
     ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
-    ["without a connection, and with a new version", () => checkOffline(chrome.port)],
     ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
   ];
   // Four at a time. A check that breaks is reported like one that fails, and the rest go on.

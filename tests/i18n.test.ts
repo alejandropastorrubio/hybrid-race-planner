@@ -40,6 +40,12 @@ describe("what a run piece holds", () => {
   });
 });
 
+describe("the page and the card", () => {
+  it.each([["en", "heart rate"], ["es", "pulso"], ["ca", "pols"]] as const)("in %s, both say %j", (language, word) => {
+    for (const key of ["glancePulse", "legendPulse"] as const) expect(MESSAGES[language][key].toLowerCase(), key).toContain(word);
+  });
+});
+
 describe("t", () => {
   it("returns the text in each language", () => {
     expect(t("en", "segmentStation", { n: 4 })).toBe("Station 4");

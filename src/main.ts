@@ -95,6 +95,10 @@ const ui = {
 const state: {
   language: Language;
   reading: RaceReading | null;
+  /** The name next to the button: the last file the user chose. Null for "No file chosen". */
+  fileName: string | null;
+  /** The file of the race on the page. Null without a race and for the invented one. */
+  raceFile: string | null;
   /** True while the race on the page is the invented one. */
   invented: boolean;
   /** The race in the picture: the last one with its 16 times. */
@@ -109,6 +113,8 @@ const state: {
 } = {
   language: initialLanguage(),
   reading: null,
+  fileName: null,
+  raceFile: null,
   invented: false,
   glance: null,
   targetTouched: false,
@@ -164,10 +170,14 @@ function applyTexts(): void {
   fillNames();
   applyNames();
   drawExampleCard();
-  const file = ui.file.files?.[0];
-  if (file) ui.fileName.textContent = file.name;
+  showFileName(state.fileName);
   // Errors already shown are written again in the new language.
   for (const node of [ui.fileError, ui.splitsError, ui.planError, ui.shareError]) writeError(node);
+}
+
+function showFileName(name: string | null): void {
+  state.fileName = name;
+  ui.fileName.textContent = name ?? t(state.language, "noFile");
 }
 
 /** The name of a segment as the page shows it now. */
@@ -494,7 +504,7 @@ function startLoad(): number {
 
 async function loadFile(file: File): Promise<void> {
   const load = startLoad();
-  ui.fileName.textContent = file.name;
+  showFileName(file.name);
   let buffer: ArrayBuffer;
   try {
     buffer = await file.arrayBuffer();
@@ -509,6 +519,8 @@ async function loadFile(file: File): Promise<void> {
 /** Loads the invented race, which is a file of this site like any other. */
 async function loadExample(): Promise<void> {
   const load = startLoad();
+  // A file that was still loading has lost its turn, and its name goes with it.
+  showFileName(state.raceFile);
   let buffer: ArrayBuffer;
   try {
     const response = await fetch(EXAMPLE_URL);
@@ -533,8 +545,9 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
   }
 
   hideCard();
-  // Without this, choosing the same file again after the invented race would do nothing.
   if (invented) ui.file.value = "";
+  state.raceFile = invented ? null : name;
+  showFileName(state.raceFile);
   state.reading = reading;
   state.targetTouched = false;
   state.glance = null;
@@ -556,6 +569,8 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
 
 /** Says what went wrong. A race that was on the page stays as it was, with what the user corrected and its card. */
 function failLoad(key: MessageKey, params: Params = {}): void {
+  // The browser says nothing when the same file is chosen twice, and now it may be fixed.
+  ui.file.value = "";
   showError(ui.fileError, key, params, ui.splits.hidden ? null : "raceKept");
 }
 

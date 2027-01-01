@@ -346,14 +346,27 @@ async function checkFailedLoads(port: number, origin: string): Promise<string[]>
     await page.evaluate(typeInto("#language", "en", "change"));
   }
 
+  // A file that loses its turn to the invented race, which then fails, does not leave its name over the race.
+  await page.evaluate("window.__read = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = () => new Promise(() => {})");
+  await setFile(page, unreadable);
+  await fail(failures[3]!);
+  const name = await page.evaluate<string>("document.getElementById('file-name').textContent");
+  if (name !== "race-fast.laps.tcx") problems.push(`over the race of a file, the page shows the file name "${name}"`);
+
   // A good file still takes the place of the race, and its error goes.
   await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
   await page.evaluate("document.getElementById('make').click()");
+  await fail(failures[1]!);
   await setFile(page, join(fixtures, "synthetic/race-steady.laps.tcx"));
   await page.waitFor("document.getElementById('file-status').textContent !== ''", "the next file");
   if ((await error()) !== "") problems.push(`after a good file, the page still says "${await error()}"`);
   if ((await page.evaluate<string>("document.getElementById('split-3').value")) === "9:30") problems.push("a good file does not replace the race");
   if (!(await page.evaluate<boolean>("document.getElementById('card').hidden"))) problems.push("the card of the last race stays with a new one");
+
+  // The same file, once the phone has it: this time it loads.
+  await fail(failures[2]!);
+  await setFile(page, unreadable);
+  await page.waitFor("document.getElementById('file-status').textContent !== ''", "a file chosen again after an error");
   page.close();
   return problems;
 }

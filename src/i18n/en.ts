@@ -16,6 +16,8 @@ export const en = {
   exampleNote: "This race is invented: nobody ran it. Load your own file to replace it.",
   errorUnknownFormat: "This file type is not supported. Use FIT, TCX or GPX.",
   errorExample: "The invented race could not be loaded. Check your connection and try again.",
+  errorFileOpen: "This file could not be opened. If it is in the cloud, download it to this device and choose it again.",
+  raceKept: "The race below has not changed.",
   errorFileEmpty: "This file is empty.",
   errorFileFormat: "This is not a valid {format} file. Check that you chose the right one.",
   errorFileDamaged: "This {format} file is damaged. Export it again from your watch's app.",

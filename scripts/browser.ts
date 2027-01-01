@@ -58,6 +58,10 @@ export class Cdp {
       if (message.id) this.pending.get(message.id)?.(message);
       else this.events.push(message);
     });
+    // Without this, a Chrome that stops halfway would leave the script waiting for ever.
+    socket.addEventListener("close", () => {
+      for (const answer of this.pending.values()) answer({ error: "Chrome closed the connection." });
+    });
   }
   static open(url: string): Promise<Cdp> {
     const socket = new WebSocket(url);
@@ -67,6 +71,8 @@ export class Cdp {
     });
   }
   send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    // A closed socket drops the message without an error, and nobody would answer.
+    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Chrome closed the connection."));
     const id = this.next++;
     this.socket.send(JSON.stringify({ id, method, params }));
     return new Promise((done, fail) =>

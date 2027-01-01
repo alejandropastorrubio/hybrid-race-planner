@@ -91,7 +91,7 @@ export const es: Record<MessageKey, string> = {
   stationsColumn: "Estaciones",
   strongest: "Mejor segmento",
   weakest: "Peor segmento",
-  differenceFromTarget: "Tiempo y diferencia con su parte del objetivo",
+  differenceFromTarget: "Cada tiempo y cuánto se aleja de su objetivo",
   fasterThanTarget: "{time} menos que el objetivo",
   slowerThanTarget: "{time} más que el objetivo",
   finishTime: "Tiempo final",
@@ -108,5 +108,5 @@ export const es: Record<MessageKey, string> = {
   exampleCard: "Carrera inventada",
   legendRuns: "Carreras",
   legendStations: "Estaciones 1–8",
-  legendPulse: "Pulso medio: {average}",
+  legendPulse: "Pulso medio: {average} ppm",
 };

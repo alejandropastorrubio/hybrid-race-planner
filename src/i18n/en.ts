@@ -89,7 +89,7 @@ export const en = {
   stationsColumn: "Stations",
   strongest: "Strongest segment",
   weakest: "Weakest segment",
-  differenceFromTarget: "Time, and difference from its share of the target",
+  differenceFromTarget: "Each time, and how far it is from its own target",
   fasterThanTarget: "{time} faster than the target",
   slowerThanTarget: "{time} slower than the target",
   finishTime: "Finish time",
@@ -106,7 +106,7 @@ export const en = {
   exampleCard: "Invented race",
   legendRuns: "Runs",
   legendStations: "Stations 1–8",
-  legendPulse: "Average heart rate: {average}",
+  legendPulse: "Average heart rate: {average} bpm",
 } as const;
 
 export type MessageKey = keyof typeof en;

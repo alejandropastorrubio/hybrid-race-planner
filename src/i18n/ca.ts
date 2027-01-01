@@ -91,7 +91,7 @@ export const ca: Record<MessageKey, string> = {
   stationsColumn: "Estacions",
   strongest: "Millor segment",
   weakest: "Pitjor segment",
-  differenceFromTarget: "Temps i diferència amb la seva part de l'objectiu",
+  differenceFromTarget: "Cada temps i quant s'allunya del seu objectiu",
   fasterThanTarget: "{time} menys que l'objectiu",
   slowerThanTarget: "{time} més que l'objectiu",
   finishTime: "Temps final",
@@ -108,5 +108,5 @@ export const ca: Record<MessageKey, string> = {
   exampleCard: "Cursa inventada",
   legendRuns: "Carreres",
   legendStations: "Estacions 1–8",
-  legendPulse: "Pols mitjà: {average}",
+  legendPulse: "Pols mitjà: {average} ppm",
 };

@@ -292,6 +292,17 @@ describe("drawCard", () => {
   });
 
   it.each([
+    ["in its place in a race of 1:06:00", 3960, 40 + (3600 / 3960) * 1000],
+    ["moved in to fit in a race of 1:00:30", 3630, CARD_WIDTH - 40 - (6 * 0.56 * 36) / 2],
+  ])("writes the last minutes of the bar, %s", (_, total, middle) => {
+    const ctx = recordingCanvas();
+    drawCard(ctx, cardModel(segmentsFrom(DURATIONS.map(() => total / 16)), makePlan(total)), "en");
+    expectReadable(ctx.drawn);
+    const label = ctx.drawn.find((d) => d.text === "60 min")!;
+    expect((label.left + label.right) / 2).toBeCloseTo(middle, 6);
+  });
+
+  it.each([
     ["no heart rate", []],
     ["readings too far apart to draw a line", [0, 1000, 2000].map((time) => ({ time, bpm: 150 }))],
   ])("with %s, the legend has no heart rate", (_, heartRate) => {

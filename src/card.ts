@@ -257,15 +257,16 @@ function drawLegend(ctx: CardCanvas, { heartRate }: Timeline, language: Language
 function drawMinutes(ctx: CardCanvas, { ticks }: Timeline, box: { x: number; y: number; width: number; height: number }): void {
   const bottom = box.y + box.height;
   ctx.font = `400 ${MIN_FONT_PX}px ${FONT_FAMILY}`;
+  ctx.textBaseline = "alphabetic";
   for (const { minutes, at } of ticks) {
-    // As on the page, one too close to the finish would be cut.
-    if (at > 0.9) continue;
+    const label = minutes === 0 ? "0" : `${minutes} min`;
+    const half = ctx.measureText(label).width / 2;
     const x = box.x + at * box.width;
     ctx.fillStyle = CARD_COLOURS.muted;
     ctx.fillRect(x, bottom + 3, 3, 8);
-    ctx.textAlign = minutes === 0 ? "left" : "center";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText(minutes === 0 ? "0" : `${minutes} min`, x, bottom + 42);
+    // Centred under its mark, but never past the ends of the bar.
+    ctx.textAlign = "left";
+    ctx.fillText(label, Math.min(Math.max(x - half, box.x), box.x + box.width - 2 * half), bottom + 42);
   }
 }
 

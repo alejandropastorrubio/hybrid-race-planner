@@ -45,6 +45,7 @@ None added.
 - The first version of H39 failed its check. Chrome says nothing when the same file is chosen twice, so the message "download it and choose it again" led nowhere. The field is now emptied after an error, and the page keeps the name by itself.
 - The first version of H43 failed its check too. It tried an `http:` address, which a policy that allows every `https:` site still blocks, so it was green on a page that could send data out. It now tries `https:` and reads the policy itself.
 - `scripts/check-page.ts` does not notice when `apple-touch-icon.png` or `preview.png` is missing, although `index.html` names both.
+- The check of the content security policy reads what the policy names, not what it leaves out. It stays green without `form-action`, or with `connect-src 'self'` in place of `default-src 'self'`. Today's policy has both directives. Comparing the whole policy with the expected text would catch it.
 - GitHub runs a step without `shell:` as `bash -e`, with no `pipefail`. `if check | tee file` would always take the status of `tee`.
 - `scripts/browser.ts` waited for ever when Chrome died halfway. Now it ends within a second with an error.
 - The checks want the top of the example card on the first screen of a phone, and it has 61 px to spare. A longer first paragraph could turn CI red.

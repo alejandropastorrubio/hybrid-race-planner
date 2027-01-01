@@ -227,6 +227,35 @@ export function drawTimeline(
   }
 }
 
+// Sizes of the minutes on the page at 320 pixels, the narrowest phones, as
+// parts of the picture: one character, and the least space between two labels.
+const CHARACTER = 0.0285;
+const SPACE = 0.0125;
+
+export interface TickLabel {
+  text: string;
+  /** The place of its minute, from 0 to 1. */
+  at: number;
+  /** "middle" under its minute. "start" and "end" are against that end of the picture, where the middle does not fit. */
+  anchor: "start" | "middle" | "end";
+}
+
+/** The minutes to write under the bar of the page. One that would touch the label before it on the narrowest phones is left out. */
+export function tickLabels(ticks: Timeline["ticks"]): TickLabel[] {
+  const labels: TickLabel[] = [];
+  let free = 0;
+  for (const { minutes, at } of ticks) {
+    const text = minutes === 0 ? "0" : `${minutes} min`;
+    const width = text.length * CHARACTER;
+    const anchor = minutes === 0 ? "start" : at + width / 2 > 1 ? "end" : "middle";
+    const left = { start: 0, middle: at - width / 2, end: 1 - width }[anchor];
+    if (left < free) continue;
+    free = left + width + SPACE;
+    labels.push({ text, at, anchor });
+  }
+  return labels;
+}
+
 const SVG = "http://www.w3.org/2000/svg";
 
 /**
@@ -234,7 +263,7 @@ const SVG = "http://www.w3.org/2000/svg";
  * the screen while the text keeps its size. The colours come from the style
  * sheet, by class: `run`, `station`, `pulse` and `tick`.
  */
-export function timelineSvg({ pieces, ticks: minutes, heartRate }: Timeline, label: string, doc: Document = document): SVGSVGElement {
+export function timelineSvg({ pieces, ticks, heartRate }: Timeline, label: string, doc: Document = document): SVGSVGElement {
   const make = (name: string, attributes: Record<string, string | number>, text?: string): SVGElement => {
     const node = doc.createElementNS(SVG, name);
     for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
@@ -262,12 +291,10 @@ export function timelineSvg({ pieces, ticks: minutes, heartRate }: Timeline, lab
     svg.append(make("rect", { class: kind, x: percent(from), y: bottom - bar[kind], width: percent(part), height: bar[kind] }));
     if (kind === "station") svg.append(make("text", { class: "number", x: percent(from + part / 2), y: bar.top - 5, "text-anchor": "middle" }, String(index)));
   }
-  for (const { minutes: value, at } of minutes) {
-    // The first label starts at the edge. One too close to the finish would be
-    // cut: half of "60 min" takes 8% of the picture on the narrowest phones.
-    if (at > 0.9) continue;
-    const anchor = value === 0 ? "start" : "middle";
-    svg.append(make("text", { class: "tick", x: percent(at), y: bottom + 17, "text-anchor": anchor }, value === 0 ? "0" : `${value} min`));
+  for (const { text, at, anchor } of tickLabels(ticks)) {
+    // The mark is at the minute even when its label is not.
+    svg.append(make("line", { x1: percent(at), x2: percent(at), y1: bottom + 1, y2: bottom + 5 }));
+    svg.append(make("text", { class: "tick", x: anchor === "end" ? "100%" : percent(at), y: bottom + 18, "text-anchor": anchor }, text));
   }
   return svg;
 }

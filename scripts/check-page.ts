@@ -5,14 +5,14 @@
 // Usage (after npm run build; needs Google Chrome or Chromium):
 //   node --experimental-strip-types scripts/check-page.ts [--chrome /usr/bin/google-chrome] [--screenshots dir]
 //
-// It is not part of npm test because CI would need a browser.
+// It is not part of npm test, which needs no browser. CI runs it after the build.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { type Cdp, openPage, serve, served, setFile, startChrome, typeInto } from "./browser.ts";
+import { type Cdp, openPage, serve, served, setFile, startChrome, typeInto, uncaught } from "./browser.ts";
 import { checkOffline } from "./check-offline.ts";
 
 const { values: options } = parseArgs({
@@ -33,7 +33,7 @@ interface Case {
   /** Path under tests/fixtures, or only a name when `content` is given. */
   file: string;
   /** "card", or the key of the error the page must show. */
-  expect: "card" | "errorUnknownFormat" | "errorFileIncomplete";
+  expect: "card" | "errorUnknownFormat" | "errorFileIncomplete" | "errorFileOpen";
   /** The file's text when it is not one of the committed fixtures. */
   content?: string;
   /** Type the 16 times instead of using the ones found. */
@@ -198,6 +198,31 @@ async function requestProblems(page: Cdp, origin: string, loaded: number, allowe
   return problems;
 }
 
+/** What the content security policy may allow: the site itself, what the page makes in memory, and styles in the page. */
+const OWN_SOURCES = ["'self'", "'none'", "'unsafe-inline'", "blob:", "data:"];
+
+/**
+ * The page cannot reach another site even if its code tries: its policy names
+ * no other place, and Chrome applies it. The address for the attempt is a port
+ * of this machine where nobody listens.
+ */
+async function checkPolicy(port: number, origin: string): Promise<string[]> {
+  const page = await openPage(port, origin);
+  const policy = await page.evaluate<string>("document.querySelector('meta[http-equiv=\"Content-Security-Policy\" i]')?.content ?? ''");
+  const blocked = await page.evaluate<string[]>(`(async () => {
+    const other = "https://127.0.0.1:9/";
+    await fetch(other).catch(() => {});
+    await new Promise((done) => { const image = new Image(); image.onload = image.onerror = done; image.src = other + "a.png"; });
+    return window.__blocked;
+  })()`);
+  page.close();
+  const sources = policy.split(";").flatMap((directive) => directive.trim().split(/\s+/).slice(1));
+  return [
+    ...sources.filter((source) => !OWN_SOURCES.includes(source)).map((source) => `the content security policy allows ${source}`),
+    ...["connect-src", "img-src"].filter((rule) => !blocked.some((line) => line.endsWith(`(${rule})`))).map((rule) => `the content security policy lets a request out: ${rule}`),
+  ];
+}
+
 const EXAMPLE_NOTE = {
   es: "Esta carrera es inventada",
   ca: "Aquesta cursa és inventada",
@@ -256,9 +281,117 @@ async function checkExample(port: number, origin: string): Promise<string[]> {
   await page.send("Network.setCacheDisabled", { cacheDisabled: true });
   await page.evaluate("document.getElementById('example').click()");
   await page.waitFor("document.getElementById('file-error').dataset.key === 'errorExample'", "the error without a connection");
-  await setFile(page, own);
-  await page.waitFor("!document.getElementById('splits').hidden", "the file without a connection");
+  if ((await times()) !== ownTimes || !(await visible("splits"))) problems.push("the invented race that does not load takes the user's race away");
+  const name = await page.evaluate<string>("document.getElementById('file-name').textContent");
+  if (name !== basename(own)) problems.push(`without the invented race, the page shows the file name "${name}"`);
+  await setFile(page, join(fixtures, "synthetic/race-fast.laps.tcx"));
+  await page.waitFor("document.getElementById('file-status').textContent !== ''", "the file without a connection");
   if ((await page.evaluate<string>("document.getElementById('file-error').textContent")) !== "") problems.push("the error stays after loading a file");
+  if ((await times()) === ownTimes) problems.push("without a connection, a file does not replace the race");
+  page.close();
+  return problems;
+}
+
+const RACE_KEPT = {
+  es: "La carrera de abajo no ha cambiado.",
+  ca: "La cursa de sota no ha canviat.",
+  en: "The race below has not changed.",
+};
+
+/**
+ * A load that fails says why and leaves the race on the page alone: its times,
+ * what the user corrected, its plan and its card. Without a race there is only the error.
+ */
+async function checkFailedLoads(port: number, origin: string): Promise<string[]> {
+  const problems: string[] = [];
+  const page = await openPage(port, origin);
+  const unreadable = pathOf({ file: "moved.tcx", content: NO_RACE, expect: "errorFileOpen" });
+  const failures: Array<[what: string, key: string, load: () => Promise<unknown>]> = [
+    ["a file of another kind", "errorUnknownFormat", () => setFile(page, join(fixtures, "synthetic/race-fast.truth.json"))],
+    ["a file cut short", "errorFileIncomplete", () => setFile(page, pathOf({ file: "half.tcx", content: NO_RACE.slice(0, 2000), expect: "errorFileIncomplete" }))],
+    [
+      "a file that the phone cannot open",
+      "errorFileOpen",
+      async () => {
+        await page.evaluate("window.__read = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException('', 'NotReadableError'))");
+        await setFile(page, unreadable);
+      },
+    ],
+    ["the invented race without a connection", "errorExample", () => page.evaluate("window.fetch = () => Promise.reject(new TypeError()); document.getElementById('example').click()")],
+  ];
+  const fail = async ([what, key, load]: (typeof failures)[number]) => {
+    await load();
+    await page.waitFor(`document.getElementById("file-error").dataset.key === "${key}"`, `the error of ${what}`);
+    await page.evaluate("if (window.__read) { Blob.prototype.arrayBuffer = window.__read; delete window.__read; }");
+  };
+  /** Everything that belongs to the race: each field, each text and picture, and what is open or hidden. */
+  const race = () =>
+    page.evaluate<string>(`JSON.stringify([...document.querySelectorAll("#splits, #plan, #card, #example-card")].map((part) => [
+      part.hidden, part.inert, part.innerText, [...part.querySelectorAll("input")].map((e) => e.value),
+      [...part.querySelectorAll("img, a")].map((e) => e.src ?? e.href), [...part.querySelectorAll("details")].map((e) => e.open)]))`);
+  const error = () => page.evaluate<string>("document.getElementById('file-error').textContent");
+
+  await page.evaluate(typeInto("#language", "en", "change"));
+  const empty = await race();
+  for (const failure of failures) {
+    await fail(failure);
+    if ((await race()) !== empty) problems.push(`with no race, ${failure[0]} changes the page`);
+    if ((await error()).includes(RACE_KEPT.en)) problems.push(`with no race, ${failure[0]} says that the race has not changed`);
+  }
+
+  // The invented race first and then a file, each with a corrected time and a plan of the user's own.
+  for (const [what, load] of [
+    ["the invented race", () => page.evaluate("document.getElementById('example').click()")],
+    ["a file", () => setFile(page, join(fixtures, "synthetic/race-fast.laps.tcx"))],
+  ] as const) {
+    await page.send("Page.reload");
+    await page.waitFor("document.readyState === 'complete' && document.getElementById('splits')?.hidden", "the page to load again");
+    await load();
+    await page.waitFor("!document.getElementById('splits').hidden", what);
+    for (const [field, value] of [["#split-3", "9:30"], ["#target", "1:02:03"], ["#weight-5", "2.5"], ["#name-7", "Sandbag"]] as const) {
+      await page.evaluate(typeInto(field, value));
+    }
+    for (const width of [375, 1280]) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 812, deviceScaleFactor: 1, mobile: width < 600 });
+      await page.evaluate("document.getElementById('make').click()");
+      await page.waitFor("!document.getElementById('card').hidden", "the card");
+      // On a wide screen the card is drawn again a moment after the last change.
+      await sleep(200);
+      const before = await race();
+      for (const failure of failures) {
+        await fail(failure);
+        if ((await race()) !== before) problems.push(`${failure[0]} changes ${what} at ${width} px`);
+        if (!(await error()).endsWith(` ${RACE_KEPT.en}`)) problems.push(`with ${what} on the page, ${failure[0]} says "${await error()}"`);
+      }
+    }
+    for (const [language, text] of Object.entries(RACE_KEPT)) {
+      await page.evaluate(typeInto("#language", language, "change"));
+      if (!(await error()).endsWith(` ${text}`)) problems.push(`in ${language}, the error says "${await error()}"`);
+    }
+    await page.evaluate(typeInto("#language", "en", "change"));
+  }
+
+  // A file that loses its turn to the invented race, which then fails, does not leave its name over the race.
+  await page.evaluate("window.__read = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = () => new Promise(() => {})");
+  await setFile(page, unreadable);
+  await fail(failures[3]!);
+  const name = await page.evaluate<string>("document.getElementById('file-name').textContent");
+  if (name !== "race-fast.laps.tcx") problems.push(`over the race of a file, the page shows the file name "${name}"`);
+
+  // A good file still takes the place of the race, and its error goes.
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
+  await page.evaluate("document.getElementById('make').click()");
+  await fail(failures[1]!);
+  await setFile(page, join(fixtures, "synthetic/race-steady.laps.tcx"));
+  await page.waitFor("document.getElementById('file-status').textContent !== ''", "the next file");
+  if ((await error()) !== "") problems.push(`after a good file, the page still says "${await error()}"`);
+  if ((await page.evaluate<string>("document.getElementById('split-3').value")) === "9:30") problems.push("a good file does not replace the race");
+  if (!(await page.evaluate<boolean>("document.getElementById('card').hidden"))) problems.push("the card of the last race stays with a new one");
+
+  // The same file, once the phone has it: this time it loads.
+  await fail(failures[2]!);
+  await setFile(page, unreadable);
+  await page.waitFor("document.getElementById('file-status').textContent !== ''", "a file chosen again after an error");
   page.close();
   return problems;
 }
@@ -399,9 +532,29 @@ async function glanceProblems(page: Cdp): Promise<string[]> {
   const first = await read();
   check("on loading", first);
   if (first.old || first.lines === 0) problems.push("the invented race has no heart rate line");
-  if (!/^Heart rate: \d+ on average, \d+ at most$/.test(first.pulse)) problems.push(`the text of the heart rate is "${first.pulse}"`);
+  if (!/^Heart rate: \d+ bpm on average, \d+ at most$/.test(first.pulse)) problems.push(`the text of the heart rate is "${first.pulse}"`);
   if (!/^The race to scale\. Runs with the transition: 38:10, 58% of the time\. Stations: 27:44\. Longest run: Run 8, 4:57\. Longest station: Wall balls, 4:41\.$/.test(first.label))
     problems.push(`the text of the picture is "${first.label}"`);
+  // The race takes 1:05:54, so minute 60 is close to the end. 320 pixels are the narrowest phones.
+  for (const width of [320, 375, 1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 812, deviceScaleFactor: 2, mobile: width < 600 });
+    const labels = await page.evaluate<Array<{ text: string; left: number; right: number }>>(`(() => {
+      const picture = document.querySelector("#glance [role=img]").getBoundingClientRect();
+      return [...document.querySelectorAll("#glance .tick")].map((e) => {
+        const box = e.getBoundingClientRect();
+        return { text: e.textContent, left: box.left - picture.left, right: picture.right - box.right };
+      });
+    })()`);
+    const shown = labels.map(({ text }) => text).join(", ");
+    if (shown !== "0, 15 min, 30 min, 45 min, 60 min") problems.push(`at ${width} px, the minutes under the bar are ${shown}`);
+    const picture = await page.evaluate<number>("document.querySelector('#glance [role=img]').getBoundingClientRect().width");
+    labels.forEach(({ text, left, right }, i) => {
+      if (left < -1 || right < -1) problems.push(`at ${width} px, "${text}" is cut`);
+      const next = labels[i + 1];
+      if (next && next.left < picture - right + 2) problems.push(`at ${width} px, "${text}" touches "${next.text}"`);
+    });
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
   const before = await page.evaluate<string>("document.getElementById('split-3').value");
   await page.evaluate(typeInto("#split-3", "7:"));
   if (!(await read()).old) problems.push("a half-typed time leaves the picture as if it were right");
@@ -535,7 +688,8 @@ async function checkLook(port: number, origin: string): Promise<string[]> {
   await page.evaluate(typeInto("#split-1", "9:00"));
   await page.waitFor(`!document.getElementById("card").inert && !document.getElementById("card").hidden && document.getElementById("card-image").src !== ${JSON.stringify(first)}`, "the card to follow the times");
   const alt = await page.evaluate<string>("document.getElementById('card-image').alt");
-  if (!alt.includes("Finish time 1:10:48")) problems.push(`after a correction the text of the card is "${alt}"`);
+  const target = await page.evaluate<string>("document.getElementById('target').value");
+  if (!alt.includes("Finish time 1:10:48") || !alt.includes(` the target (${target}).`)) problems.push(`after a correction the text of the card is "${alt}"`);
 
   await phone();
   await inBothThemes("race-375");
@@ -546,10 +700,6 @@ async function checkLook(port: number, origin: string): Promise<string[]> {
     const needed = await page.evaluate<number>("document.documentElement.scrollWidth");
     if (needed > width) problems.push(`the page is ${needed} px wide at ${width} px`);
   }
-  // A file that cannot be read brings the first screen back.
-  await setFile(page, join(fixtures, "synthetic/race-fast.truth.json"));
-  await page.waitFor("document.getElementById('file-error').textContent !== ''", "the error");
-  if ((await box("#card")).shown || !(await box("#example-card")).shown) problems.push("after an error the page does not go back to the example card");
   page.close();
   return problems;
 }
@@ -650,26 +800,32 @@ const report = (what: string, problems: string[]) => {
 };
 try {
   const checks: Array<[string, () => Promise<string[]>]> = [
+    // By far the slowest, so it starts first and the others run next to it.
+    ["without a connection, and with a new version", () => checkOffline(chrome.port)],
     ...CASES.map((test): [string, () => Promise<string[]>] => [`${test.file} -> ${test.expect}`, () => checkCase(chrome.port, origin, test)]),
+    ["nothing reaches another site", () => checkPolicy(chrome.port, origin)],
     ["one tap on the invented race, then a file", () => checkExample(chrome.port, origin)],
+    ["a load that fails leaves the race alone", () => checkFailedLoads(chrome.port, origin)],
     ["the plan follows the race, and what the user types stays", () => checkSettings(chrome.port, origin)],
     ["the names of the stations, usual and changed", () => checkNames(chrome.port, origin)],
     ["the look: a phone, a computer and the card next to the times", () => checkLook(chrome.port, origin)],
     ["the share button, where files can be shared", () => checkShare(chrome.port, origin)],
-    ["without a connection, and with a new version", () => checkOffline(chrome.port)],
     ["from a file to the card with the keyboard only", () => checkKeyboard(chrome.port, origin)],
   ];
+  // All of them take under half a minute. If Chrome freezes, say which ones did not finish.
+  const tooLate = sleep(90_000).then(() => ["not finished after 90 seconds"]);
   // Four at a time. A check that breaks is reported like one that fails, and the rest go on.
   const results = checks.map(() => [] as string[]);
   let next = 0;
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let i = next++; i < checks.length; i = next++) {
-        results[i] = await checks[i]![1]().catch((error: unknown) => [String(error)]);
+        results[i] = await Promise.race([checks[i]![1]().catch((error: unknown) => [String(error)]), tooLate]);
       }
     }),
   );
   checks.forEach(([what], i) => report(what, results[i]!));
+  report("no page had an error that nobody caught", [...new Set(uncaught)]);
   console.log(`Files the server sent: ${[...new Set(served)].sort().join(", ")}`);
 } finally {
   chrome.stop();

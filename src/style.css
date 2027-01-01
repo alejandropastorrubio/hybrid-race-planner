@@ -203,6 +203,11 @@ figure {
   stroke-linejoin: round;
 }
 
+#glance line {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
 #glance text {
   fill: var(--muted);
   font-size: 0.8rem;

@@ -131,12 +131,24 @@ interface Drawn {
   bottom: number;
 }
 
-/**
- * A stand-in for the canvas that records every text with its box. Widths are
- * estimated at 0.56 em per character, a little wider than common sans-serif
- * fonts for digits and lower-case letters, and at 0.95 em for a W.
- */
-function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
+/** The width of a character in em, for a weight such as 400. */
+type Widths = (character: string, weight: number) => number;
+
+/** A little wider than common sans-serif fonts for digits and lower-case letters. */
+const estimated: Widths = (character) => (character === "W" ? 0.95 : 0.56);
+
+/** DejaVu Sans, the font of many Linux computers and a wide one: its digits and signs, measured in Chrome, and about its letters. */
+const wideFont: Widths = (character, weight) => {
+  const bold = weight >= 600;
+  if (/\d/.test(character)) return bold ? 0.696 : 0.636;
+  if (character === ":") return bold ? 0.4 : 0.337;
+  if (/[+\u2212]/.test(character)) return 0.838;
+  if (/[W\u2026]/.test(character)) return bold ? 1.103 : 1;
+  return bold ? 0.62 : 0.56;
+};
+
+/** A stand-in for the canvas that records every text with its box. */
+function recordingCanvas(widths = estimated): CardCanvas & { drawn: Drawn[] } {
   const sizeOf = (font: string) => Number(/(\d+)px/.exec(font)?.[1]);
   const ctx = {
     drawn: [] as Drawn[],
@@ -153,12 +165,13 @@ function recordingCanvas(): CardCanvas & { drawn: Drawn[] } {
     lineTo() {},
     stroke() {},
     measureText(value: string) {
-      return { width: [...value].reduce((sum, c) => sum + (c === "W" ? 0.95 : 0.56), 0) * sizeOf(this.font) };
+      const weight = Number(/^\d+/.exec(this.font)?.[0]);
+      return { width: [...value].reduce((sum, c) => sum + widths(c, weight), 0) * sizeOf(this.font) };
     },
     fillText(value: string, x: number, y: number) {
       const size = sizeOf(this.font);
       const width = this.measureText(value).width;
-      const left = this.textAlign === "right" ? x - width : x;
+      const left = this.textAlign === "right" ? x - width : this.textAlign === "center" ? x - width / 2 : x;
       // Ascent about 0.8 em above the baseline, descent 0.25 em below.
       this.drawn.push({ text: value, size, left, right: left + width, top: y - 0.8 * size, bottom: y + 0.25 * size });
     },
@@ -206,7 +219,8 @@ describe("drawCard", () => {
     expect(texts).toContain(formatDuration(model.finishSeconds));
     expect(texts).toContain(t(language, "strongest"));
     expect(texts).toContain(t(language, "weakest"));
-    expect(texts).toContain(t(language, "behindPlan", { time: formatDuration(model.diffSeconds) }));
+    // What the finish time is compared with, and by how much.
+    expect(texts).toContain(`${t(language, "slowerThanTarget", { time: formatDuration(model.diffSeconds) })} (1:15:00)`);
   });
 
   it.each([
@@ -257,11 +271,48 @@ describe("drawCard", () => {
     expectReadable(ctx.drawn);
   });
 
-  it("says when the race was on plan", () => {
+  // Times and targets of the 16 segments, in turns. The page takes up to 59:59 for each.
+  it.each([
+    ["one slow station", [[280, 270], [610, 590], [280, 270], [240, 240]]],
+    ["stations of more than 20 minutes", [[300, 290], [1244, 640], [300, 310], [1444, 2044]]],
+    ["the longest times and differences", [[3599, 0], [3599, 0], [600, 3599], [600, 3599]]],
+  ] as const)("cuts no time and no difference, with %s", (_, turns) => {
+    const plan = { ...PLAN, targets: PLAN.targets.map((target, i) => ({ ...target, seconds: turns[i % 4]![1] })) };
+    const long = cardModel(segmentsFrom(PLAN.targets.map((_, i) => turns[i % 4]![0])), plan);
+    for (const widths of [estimated, wideFont]) {
+      for (const language of LANGUAGES) {
+        for (const names of [stationNames(language), new Array<string>(8).fill("W".repeat(MAX_STATION_NAME))]) {
+          const ctx = recordingCanvas(widths);
+          drawCard(ctx, long, language, names);
+          expectReadable(ctx.drawn);
+          // The table is the last thing on the card: a name or number, a time and a difference in each row.
+          const table = ctx.drawn.slice(-16 * 3).map((d) => d.text);
+          expect(table.filter((_, i) => i % 3 !== 0)).toEqual(long.rows.flatMap((row) => [formatDuration(row.actualSeconds), formatDiff(row.diffSeconds)]));
+          // The names give way, but never to less than nine letters. The first row is run 1, the second station 1.
+          names.forEach((name, i) => {
+            const shown = table[3 + 6 * i]!.replace("\u2026", "");
+            expect(name.startsWith(shown) && shown.length >= Math.min(9, name.length), `${name} as ${table[3 + 6 * i]}`).toBe(true);
+          });
+        }
+      }
+    }
+  });
+
+  it("keeps the columns of the table in place with usual times, also in a wide font", () => {
+    for (const widths of [estimated, wideFont]) {
+      const ctx = recordingCanvas(widths);
+      drawCard(ctx, model, "en");
+      const [number, runTime, runDiff, name, time, diff] = ctx.drawn.slice(-16 * 3);
+      expect([number!.left, runTime!.right, runDiff!.right]).toEqual([40, 179, 310]);
+      expect([name!.left, time!.right, diff!.right]).toEqual([350, 909, 1040]);
+    }
+  });
+
+  it("says when the race met the target", () => {
     const ctx = recordingCanvas();
     const onPlan = cardModel(segmentsFrom(PLAN.targets.map((x) => x.seconds)), PLAN);
     drawCard(ctx, onPlan, "en");
-    expect(ctx.drawn.map((d) => d.text)).toContain("On plan");
+    expect(ctx.drawn.map((d) => d.text)).toContain("On target (1:15:00)");
   });
 
   it.each(LANGUAGES)("in %s, says that an invented race is invented, and only then", (language) => {
@@ -274,7 +325,42 @@ describe("drawCard", () => {
     expectReadable(marked.drawn);
     expect(marked.drawn.map((d) => d.text)).toContain(t(language, "exampleCard"));
     expect(plain.drawn.map((d) => d.text)).not.toContain(t(language, "exampleCard"));
-    expect(marked.drawn.map((d) => d.text)).toContain(t(language, "cardPulse", { average: invented.timeline!.heartRate!.average }));
+    expect(marked.drawn.map((d) => d.text)).toContain(t(language, "legendPulse", { average: invented.timeline!.heartRate!.average }));
+  });
+
+  it.each(LANGUAGES)("in %s, says what the parts of the bar are, over it, and the minutes, under it", (language) => {
+    const heartRate = Array.from({ length: 900 }, (_, i) => ({ time: 5 * i, bpm: 150 }));
+    const ctx = recordingCanvas();
+    drawCard(ctx, cardModel(segmentsFrom(DURATIONS), PLAN, { heartRate }), language);
+    const at = (value: string) => ctx.drawn.find((d) => d.text === value)!;
+    const legend = [t(language, "legendRuns"), t(language, "legendStations"), t(language, "legendPulse", { average: 150 })].map(at);
+    for (const entry of legend) expect(entry.bottom).toBeLessThan(at("1").top);
+    // The race takes 1:16:33. The label of minute 60 is at 78% of the bar.
+    const minutes = ["0", "20 min", "40 min", "60 min"].map(at);
+    for (const label of minutes) expect(label.top).toBeGreaterThan(at("8").bottom);
+    expect((minutes[3]!.left + minutes[3]!.right) / 2).toBeCloseTo(40 + (3600 / 4593) * 1000, 6);
+  });
+
+  it.each([
+    ["in its place in a race of 1:06:00", 3960, 40 + (3600 / 3960) * 1000],
+    ["moved in to fit in a race of 1:00:30", 3630, CARD_WIDTH - 40 - (6 * 0.56 * 36) / 2],
+  ])("writes the last minutes of the bar, %s", (_, total, middle) => {
+    const ctx = recordingCanvas();
+    drawCard(ctx, cardModel(segmentsFrom(DURATIONS.map(() => total / 16)), makePlan(total)), "en");
+    expectReadable(ctx.drawn);
+    const label = ctx.drawn.find((d) => d.text === "60 min")!;
+    expect((label.left + label.right) / 2).toBeCloseTo(middle, 6);
+  });
+
+  it.each([
+    ["no heart rate", []],
+    ["readings too far apart to draw a line", [0, 1000, 2000].map((time) => ({ time, bpm: 150 }))],
+  ])("with %s, the legend has no heart rate", (_, heartRate) => {
+    const ctx = recordingCanvas();
+    drawCard(ctx, cardModel(segmentsFrom(DURATIONS), PLAN, { heartRate }), "en");
+    const texts = ctx.drawn.map((d) => d.text);
+    expect(texts).toContain("Stations 1\u20138");
+    expect(texts.filter((x) => /heart rate/i.test(x))).toEqual([]);
   });
 
   it("numbers the stations on the bar", () => {

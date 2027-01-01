@@ -95,6 +95,10 @@ const ui = {
 const state: {
   language: Language;
   reading: RaceReading | null;
+  /** The name next to the button: the last file the user chose. Null for "No file chosen". */
+  fileName: string | null;
+  /** The file of the race on the page. Null without a race and for the invented one. */
+  raceFile: string | null;
   /** True while the race on the page is the invented one. */
   invented: boolean;
   /** The race in the picture: the last one with its 16 times. */
@@ -109,6 +113,8 @@ const state: {
 } = {
   language: initialLanguage(),
   reading: null,
+  fileName: null,
+  raceFile: null,
   invented: false,
   glance: null,
   targetTouched: false,
@@ -164,13 +170,14 @@ function applyTexts(): void {
   fillNames();
   applyNames();
   drawExampleCard();
-  const file = ui.file.files?.[0];
-  if (file) ui.fileName.textContent = file.name;
+  showFileName(state.fileName);
   // Errors already shown are written again in the new language.
-  for (const node of [ui.fileError, ui.splitsError, ui.planError, ui.shareError]) {
-    const key = node.dataset.key as MessageKey | undefined;
-    node.textContent = key ? t(language, key, JSON.parse(node.dataset.params ?? "{}") as Params) : "";
-  }
+  for (const node of [ui.fileError, ui.splitsError, ui.planError, ui.shareError]) writeError(node);
+}
+
+function showFileName(name: string | null): void {
+  state.fileName = name;
+  ui.fileName.textContent = name ?? t(state.language, "noFile");
 }
 
 /** The name of a segment as the page shows it now. */
@@ -192,15 +199,26 @@ function applyNames(): void {
   updateGlance();
 }
 
-function showError(node: HTMLElement, key: MessageKey | null, params: Params = {}): void {
+/** Shows an error, with a second sentence if there is more to say, or clears it with null. */
+function showError(node: HTMLElement, key: MessageKey | null, params: Params = {}, more: MessageKey | null = null): void {
+  delete node.dataset.more;
   if (key) {
     node.dataset.key = key;
     node.dataset.params = JSON.stringify(params);
+    if (more) node.dataset.more = more;
   } else {
     delete node.dataset.key;
     delete node.dataset.params;
   }
-  node.textContent = key ? t(state.language, key, params) : "";
+  writeError(node);
+}
+
+/** Writes the error that a node keeps, in the language of the page. */
+function writeError(node: HTMLElement): void {
+  const { key, params, more } = node.dataset;
+  const texts = key ? [t(state.language, key as MessageKey, JSON.parse(params ?? "{}") as Params)] : [];
+  if (more) texts.push(t(state.language, more as MessageKey));
+  node.textContent = texts.join(" ");
 }
 
 /** How the times were found, what the file lacked and the pieces to copy from. */
@@ -481,23 +499,28 @@ let loads = 0;
 function startLoad(): number {
   showError(ui.fileError, null);
   ui.fileStatus.textContent = "";
-  hideCard();
   return ++loads;
 }
 
 async function loadFile(file: File): Promise<void> {
   const load = startLoad();
-  ui.fileName.textContent = file.name;
-  const buffer = await file.arrayBuffer();
+  showFileName(file.name);
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await file.arrayBuffer();
+  } catch {
+    // It was moved, or the phone could not bring it from the cloud.
+    if (load === loads) failLoad("errorFileOpen");
+    return;
+  }
   if (load === loads) showRace(file.name, buffer, false);
 }
 
 /** Loads the invented race, which is a file of this site like any other. */
 async function loadExample(): Promise<void> {
   const load = startLoad();
-  // Without this, choosing the same file again after the example would do nothing.
-  ui.file.value = "";
-  ui.fileName.textContent = t(state.language, "noFile");
+  // A file that was still loading has lost its turn, and its name goes with it.
+  showFileName(state.raceFile);
   let buffer: ArrayBuffer;
   try {
     const response = await fetch(EXAMPLE_URL);
@@ -521,6 +544,10 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
     throw error;
   }
 
+  hideCard();
+  if (invented) ui.file.value = "";
+  state.raceFile = invented ? null : name;
+  showFileName(state.raceFile);
   state.reading = reading;
   state.targetTouched = false;
   state.glance = null;
@@ -540,12 +567,11 @@ function showRace(name: string, buffer: ArrayBuffer, invented: boolean): void {
   ui.fileStatus.textContent = texts.map((key) => t(state.language, key)).join(" ");
 }
 
+/** Says what went wrong. A race that was on the page stays as it was, with what the user corrected and its card. */
 function failLoad(key: MessageKey, params: Params = {}): void {
-  showError(ui.fileError, key, params);
-  ui.splits.hidden = true;
-  ui.plan.hidden = true;
-  hideCard();
-  drawExampleCard();
+  // The browser says nothing when the same file is chosen twice, and now it may be fixed.
+  ui.file.value = "";
+  showError(ui.fileError, key, params, ui.splits.hidden ? null : "raceKept");
 }
 
 // The card
@@ -607,6 +633,7 @@ function showCard(seconds: number[], plan: Plan): void {
   ui.cardImage.alt = t(state.language, "cardAlt", {
     finish: formatDuration(model.finishSeconds),
     difference: differenceText(state.language, model.diffSeconds),
+    target: formatDuration(model.plannedSeconds),
     strongest: nameOf(model.strongest),
     weakest: nameOf(model.weakest),
   });

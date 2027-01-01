@@ -8,9 +8,9 @@ In a hybrid race you run about 1 km, do a workout such as rowing or pushing a sl
 
 **[Open the page](https://alejandropastorrubio.github.io/hybrid-race-planner/)**: nothing to install, no account, and your file stays on your device. No file at hand? It has an invented race to try.
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/times.png"><img src="docs/images/demo.png" alt="Animation: one tap loads an invented race, the page shows its 16 times and a plan, and makes the card" width="270"></picture> <img src="docs/images/card.png" alt="Debrief card: finish time, strongest and weakest segment, and the time of each run and station against the plan" width="380">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/times.png"><img src="docs/images/demo.png" alt="Animation: one tap loads an invented race, the page shows its 16 times and a plan, and makes the card" width="270"></picture> <img src="docs/images/card.png" alt="Debrief card: finish time, strongest and weakest segment, and the time of each run and station against the target" width="380">
 
-*From an invented race to its card, a picture to save or share. "Behind the plan" means slower than the target time on the page.*
+*From an invented race to its card, a picture to save or share. The card compares every time with the target you type on the page.*
 
 ## What it does
 
@@ -44,7 +44,7 @@ npm ci        # install
 npm run dev   # open the address it prints
 ```
 
-For development: `npm test` runs the tests, `npm run build` builds the site and `npm run fixtures` rewrites the invented races. After a build, `node --experimental-strip-types scripts/check-page.ts` checks the page in Chrome ([the list for its look](docs/look.md) is for the eye), and `scripts/draw-images.ts`, run the same way, draws the pictures above.
+For development: `npm test` runs the tests, `npm run build` builds the site and `npm run fixtures` rewrites the invented races. After a build, `node --experimental-strip-types scripts/check-page.ts` checks the page in Chrome, as GitHub does after every change ([the list for its look](docs/look.md) is for the eye), and `scripts/draw-images.ts`, run the same way, draws the pictures above.
 
 ## Learn more
 

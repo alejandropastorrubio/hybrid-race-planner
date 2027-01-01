@@ -112,15 +112,30 @@ Small items found while peers checked each other's work.
   Needs: H27 and H28, which change the same files. Files: `src/splits/laps.ts`, `src/splits/lap-times.ts`, `src/app/session.ts`, `src/i18n/`, `tests/splits-laps-presses.test.ts`, `tests/app.test.ts`, `docs/accuracy.md`.
   Done when: a test measures, for one extra press and for one missed and one extra without distance, how many wrong results name a wrong time, and how many right ones name a time for nothing. Both numbers are in `docs/accuracy.md`, the first goes up clearly, and no result is marked confident that was not before.
 
-- [ ] **H38. The page checks in CI.** `scripts/check-page.ts` covers things that the unit tests cannot see, but somebody has to run it by hand. The runners of GitHub Actions come with Chrome.
+- [x] **H38. The page checks in CI.** `scripts/check-page.ts` covers things that the unit tests cannot see, but somebody has to run it by hand. The runners of GitHub Actions come with Chrome.
   Needs: H35. Files: `.github/workflows/test.yml`, `scripts/check-page.ts`.
   Done when: CI runs it after the build, a page that is broken on purpose turns CI red, and five runs in a row pass without a change.
-- [ ] **H39. A wrong file does not take the race away.** Loading a file that cannot be read hides the race that was on the page, with every time the user had corrected. So does the invented race when it cannot be loaded.
+- [x] **H39. A wrong file does not take the race away.** Loading a file that cannot be read hides the race that was on the page, with every time the user had corrected. So does the invented race when it cannot be loaded.
   Needs: H29, H33. Files: `src/main.ts`, `scripts/check-page.ts`.
   Done when: after a failed load the page shows the error, and the race, its corrections and its plan are still there.
-- [ ] **H40. Words a new reader tripped on.** Somebody who had not seen the project read the first screen of the README and the pictures. "Behind the plan" sounds like a plan made before the race, and it is the target typed after it. The page says "heart rate" and the card "average pulse". The bar has no legend on the card. When sharing fails, the page says to send the image from the user's photos, and an iPhone probably saves it in Files.
+- [x] **H40. Words a new reader tripped on.** Somebody who had not seen the project read the first screen of the README and the pictures. "Behind the plan" sounds like a plan made before the race, and it is the target typed after it. The page says "heart rate" and the card "average pulse". The bar has no legend on the card. When sharing fails, the page says to send the image from the user's photos, and an iPhone probably saves it in Files.
   Needs: H32, H33, H36. Files: `src/i18n/`, `src/card.ts`, `src/main.ts`, `docs/images/`, `public/preview.png`.
   Done when: the card says what it compares with, both use the same word in the three languages, the card stays readable at phone size, and another reader who has not seen the project can explain "behind" and the bar from the card alone.
+- [x] **H43. The page checks notice more.** An error in the page that changes nothing in sight, or a page that may send data to another site, passes `scripts/check-page.ts`. When Chrome freezes, the results of the other checks are lost.
+  Needs: H38. Files: `scripts/browser.ts`, `scripts/check-page.ts`.
+  Done when: an uncaught error and a content security policy that is missing or allows another site each turn the checks red, and with a frozen Chrome the script ends by itself and names the checks that did not finish.
+- [x] **H44. The page says the same as the card.** The card names the target time and gives the heart rate its unit. Its text for a screen reader and the page do not, and the bar on the page leaves out the last minute label of a race of 66 minutes.
+  Needs: H39, H40, H43. Files: `src/main.ts`, `src/timeline.ts`, `src/i18n/`, `scripts/check-page.ts`.
+  Done when: both say the same in the three languages, and the labels fit at 320 pixels.
+- [x] **H46. Long times on the card.** The table of the card cuts times of 10 minutes or more when the phone's font is wide, and some from 20 minutes with Inter too. A slow station of 10 minutes is a real case.
+  Needs: H40. Files: `src/card.ts`, `tests/card.test.ts`, `docs/images/`, `public/preview.png`.
+  Done when: no time or difference of a segment under an hour is cut or overlaps, in the three languages and with a wide font, and no text on the card is smaller than 36 pixels.
+- [ ] **H45. A file without a race.** A file that can be read but holds no race, such as a short walk, replaces a race that the user had corrected with 16 empty times. H39 only covers files that cannot be read.
+  Needs: H39. Files: `src/main.ts`, `index.html`, `src/i18n/`, `scripts/check-page.ts`.
+  Done when: with a race on the page, such a file leaves it alone and the page says that it found no race in the file, with a button to type the times of that file instead. Without a race on the page, everything stays as now.
+- [ ] **H47. The same file after coming back.** When Chrome returns to the page without having kept it in memory, it puts the file back in the field, but the page shows no race, and choosing that file again does nothing. A phone that closes the tab to save memory may do the same. Emptying the field when it is pressed may be enough, and would replace what H39 does after an error.
+  Needs: H39. Files: `src/main.ts`, `scripts/check-page.ts`.
+  Done when: a check in the browser goes away, comes back without the page in memory, chooses the same file and gets its race.
 
 ## A page that shows what it does
 
